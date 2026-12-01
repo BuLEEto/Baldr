@@ -74,10 +74,13 @@ case "${1:-}" in
     odin test "$HERE/gpu" $COLL -out:"$OUT/gpu_test"      # the renderer's pure choices (the kind word, format picking)
     odin test "$HERE/platform/cocoa" $COLL -out:"$OUT/cocoa_test"   # the macOS key table: pure data, so it runs anywhere
     odin test "$HERE/dbus" $COLL -out:"$OUT/dbus_test"
-    [ "$(uname)" = Linux ] && odin test "$HERE/sys/atspi" $COLL -out:"$OUT/atspi_test"
-    [ "$(uname)" = Linux ] && odin test "$HERE/platform/x11" $COLL -out:"$OUT/x11_test"
-    [ "$(uname)" = Linux ] && odin test "$HERE/platform/xdg" $COLL -out:"$OUT/xdg_test"
-    odin test "$HERE/sys/portal" $COLL -out:"$OUT/portal_test"
+    # Linux's alone: elsewhere they hold no tests, which `odin test` calls an error
+    if [ "$(uname)" = Linux ]; then
+      odin test "$HERE/sys/atspi" $COLL -out:"$OUT/atspi_test"
+      odin test "$HERE/platform/x11" $COLL -out:"$OUT/x11_test"
+      odin test "$HERE/platform/xdg" $COLL -out:"$OUT/xdg_test"
+      odin test "$HERE/sys/portal" $COLL -out:"$OUT/portal_test"
+    fi
     ;;
   check)
     # Single-threaded: the parallel parser races on -vet-packages
