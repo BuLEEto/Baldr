@@ -4,18 +4,18 @@
 #   tools/win-sync.sh test            # sync + run the headless tests on Windows
 #   tools/win-sync.sh run <cmd...>    # sync + run an arbitrary command (cmd.exe syntax)
 # The host is an ssh alias from ~/.ssh/config: `win-build` by default, or set
-# BALDR_WIN_HOST. Odin on the box: C:\odin\dev-2026-11a\odin.exe.
+# BALDR_WIN_HOST. Odin on the box: C:\odin\dev-2026-12\odin.exe.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 HOST="${BALDR_WIN_HOST:-win-build}"
 DEST='C:\baldr'
-# dev-2026-11a or newer: the tree does not build on older releases. Its
-# install has no `dist` subdirectory. WIN_ODIN overrides.
+# The latest Odin release, which Baldr follows (README). Its install has no
+# `dist` subdirectory. WIN_ODIN overrides.
 #
 # A fresh Odin install lacks the box's local patch to
 # `core\nbio\impl_windows.odin` (CLAUDE.local.md): this tree does not need
 # it, other programs built on the box do.
-ODIN="${WIN_ODIN:-C:\odin\dev-2026-11a\odin.exe}"
+ODIN="${WIN_ODIN:-C:\odin\dev-2026-12\odin.exe}"
 ssh -o BatchMode=yes "$HOST" "if not exist $DEST mkdir $DEST" >/dev/null
 # Wipe the destination first, keeping only `build` (the artifacts and the
 # logs read back): `tar -xf` only adds and overwrites, so a file deleted or

@@ -25,9 +25,8 @@ BALDR_DEBUG_BOUNDS=1 build/<name>            # name any node that draws outside 
 BALDR_SIMULATE_GPU_RESET=2000 build/<name>   # pretend the card was reset after 2 s
 ```
 
-**Toolchain: Odin `dev-2026-11a` or newer.** That is a floor rather than a
-preference — it is where the `when`-shadowing vet check and the Windows
-cross-check shape below come from. Odin has no incremental compile, so every
+**Toolchain: Odin `dev-2026-12`.** Baldr follows the latest Odin release and
+keeps no code for older ones. Odin has no incremental compile, so every
 build type-checks the whole toolkit afresh; that is seconds, not minutes,
 because the test files sit behind `when ODIN_TEST ||
 #config(BALDR_TESTS, false)`. Keep that `when` in mind when you add a test

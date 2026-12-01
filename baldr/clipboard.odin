@@ -310,6 +310,11 @@ picture_decode :: proc(mime: string, data: []u8, allocator: runtime.Allocator, m
 		src, err = netpbm.load_from_bytes(data, context.temp_allocator)
 	case "image/jpeg", "image/jpg", "image/pjpeg":
 		src, err = jpeg.load_from_bytes(data, {.alpha_add_if_missing}, context.temp_allocator)
+		if src != nil { // the decoder hands CMYK back as stored (image_cmyk.odin)
+			if info, is := src.metadata.(^image.JPEG_Info); is && info != nil && (info.color_space == .CMYK || info.color_space == .YCCK) {
+				cmyk_to_rgba(src, jpeg_adobe(data))
+			}
+		}
 	case "image/svg+xml":
 		size, sized := svg_size(data)
 		if !sized do return

@@ -17,12 +17,9 @@ DEST='$HOME/baldr'    # single-quoted: expanded on the Mac, not here
 # The compiler's own directory goes on PATH ahead of everything, so the binary
 # sees its real path and finds core/ and vendor/ beside it.
 #
-# dev-2026-11a or newer: Baldr does not build on older releases (AppKit left
-# Foundation, Metal's methods follow their selectors, `core:image`'s pixels
-# are a dynamic array), and dev-2026-10 cannot compile Objective-C on macOS
-# at all (the checker never registers objc_lookUpClass for a program that
-# only sends messages). MAC_ODIN_DIR overrides.
-ODIN_DIR="${MAC_ODIN_DIR:-\$HOME/odin/dev-2026-11a}"
+# The latest Odin release, which Baldr follows (README). MAC_ODIN_DIR
+# overrides.
+ODIN_DIR="${MAC_ODIN_DIR:-\$HOME/odin/dev-2026-12}"
 # A non-interactive ssh session gets PATH=/usr/bin:/bin:/usr/sbin:/sbin — no
 # Homebrew, no Odin — so every remote command sets its own PATH. Forgetting
 # this looks exactly like Odin not being installed.

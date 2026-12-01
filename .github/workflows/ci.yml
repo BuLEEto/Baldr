@@ -9,7 +9,7 @@ on:
   pull_request:
 
 env:
-  ODIN_RELEASE: dev-2026-11a # the oldest Odin this tree builds with; see README "Getting started"
+  ODIN_RELEASE: dev-2026-12 # the latest Odin release, which Baldr follows; see README "Getting started"
 
 jobs:
   linux:

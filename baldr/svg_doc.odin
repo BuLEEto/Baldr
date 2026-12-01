@@ -217,7 +217,7 @@ Svg_Box :: struct {
 @(private)
 svg_open :: proc(d: ^Svg_Doc, data: []u8, colors: ^Svg_Colors) -> bool {
 	quiet :: proc(pos: xml.Pos, format: string, args: ..any) {}
-	doc, err := xml.parse_bytes(svg_expand_entities(data), {flags = {.Ignore_Unsupported, .Unbox_CDATA, .Decode_SGML_Entities}}, "", quiet)
+	doc, err := xml.parse_bytes(svg_expand_entities(data), {flags = {.Ignore_Unsupported, .Decode_SGML_Entities}}, "", quiet)
 	if err != .None || doc == nil || doc.element_count == 0 do return false
 	if name, ours := svg_local(doc.elements[0].ident); !ours || name != "svg" do return false
 	d.x = doc

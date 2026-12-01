@@ -244,6 +244,7 @@ uri_to_path_decodes_file_uris :: proc(t: ^testing.T) {
 	testing.expect_value(t, p4, "/plain")
 	p5, _ := uri_to_path("file:///odd%zz", ta) // a bad escape is kept as-is
 	testing.expect_value(t, p5, "/odd%zz")
+}
 
 // A desktop states its font as a Pango description: a family and a size.
 // The family and the size come back separately.
@@ -336,8 +337,6 @@ settings_font_family_handles_the_awkward_descriptions :: proc(t: ^testing.T) {
 	// nothing said
 	b := Appearance{}
 	testing.expect_value(t, appearance_font_family(&b), "")
-}
-
 }
 
 @(private = "file")

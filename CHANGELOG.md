@@ -38,6 +38,8 @@ version may break the API; every break is listed here.
 
 ### Changed
 
+- Baldr needs Odin dev-2026-12. CMYK JPEGs still show their colours: Baldr
+  turns them into RGB, since the decoder now hands them back as stored.
 - A caret stops blinking, shown, after 10 seconds without input, and stays
   steady under reduced motion. A blink repaints only the caret.
 - A file dialog's `Ev.tag` is the command's `tag` (0 by default), where it

@@ -28,7 +28,7 @@ of every public declaration, [`API.md`](API.md).
 
 ## Install
 
-You need Odin `dev-2026-11a` or newer. On Linux and Windows you also need a
+You need Odin `dev-2026-12`, the latest release. On Linux and Windows you also need a
 Vulkan driver; on macOS, Baldr draws with Metal and needs only the Xcode
 Command Line Tools that Odin links with. The README's
 [Getting started](../README.md#getting-started) has the table for each
@@ -963,7 +963,7 @@ in an app that ships them: [`THIRD_PARTY.md`](../THIRD_PARTY.md) lists them.
 ## Testing without a window
 
 Layout, reconcile, paint and accessibility all run headless. No GPU, no
-compositor, no window — which is why the suite is 1,640 tests and runs in
+compositor, no window — which is why the suite is 1,642 tests and runs in
 under a second.
 
 ```odin
