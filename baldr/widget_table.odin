@@ -18,7 +18,8 @@ package baldr
 // cursor (Up/Down, Shift to extend, Space to toggle, Ctrl+A, Home/End,
 // Page Up/Down) — the app-owned `Selection` is edited in place and
 // `on_select` carries the cursor row; Enter or a double-click sends
-// `on_activate`. Column order and dragged widths are the table's own state
+// `on_activate`. A drag from a row's blank part (past its text) is a rubber
+// band; with `drag` set, a row is dragged by its name. Column order and dragged widths are the table's own state
 // (like a scroll offset); columns are declared and cells built in the
 // declared order regardless. Accessibility: Table named by `label`,
 // Column_Header cells (Selected = sorted), Row (Selected) named by its

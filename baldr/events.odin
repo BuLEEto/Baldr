@@ -247,7 +247,10 @@ pointer_button :: proc(ui: ^Ui($Msg), button: Mouse_Button, pressed: bool, pos: 
 	if button == .Middle && pressed && primary_paste(ui, pos) do return true // a field: the primary selection typed where it was pressed
 	if button == .Middle do return middle_click(ui, pressed, pos)
 	if button != .Left do return
-	if !pressed do ui.pointer.area_held = NODE_NONE
+	if !pressed {
+		ui.pointer.area_held = NODE_NONE
+		ui.band_pending = {} // first: a release that something else takes still ends it
+	}
 	if pressed {
 		// The bar before the content under it: a scroll bar's zone is drawn
 		// over whatever scrolls, so the press is offered to the bar first or
@@ -314,7 +317,7 @@ pointer_button :: proc(ui: ^Ui($Msg), button: Mouse_Button, pressed: bool, pos: 
 			mark_paint_dirty(t, target)
 		}
 		focus_from_pointer(t, target) // to it, its focusable ancestor, or away
-		drag_press(ui, target, pos) // a drag source: the press may become a drag
+		if ui.band_pending.view == NODE_NONE do drag_press(ui, target, pos) // a drag source: the press may become a drag (a row's name, not its blank part)
 		time_scrub_press(ui, target, pos) // a time segment: the press may become a scrub
 		return true
 	}
@@ -338,7 +341,6 @@ pointer_button :: proc(ui: ^Ui($Msg), button: Mouse_Button, pressed: bool, pos: 
 		return true
 	}
 	if ui.col_move.table != NODE_NONE && table_move_release(ui) do return true
-	ui.band_pending = {}
 	if ui.marquee != NODE_NONE {
 		grid_marquee_release(ui)
 		return true

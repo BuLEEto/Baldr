@@ -40,6 +40,9 @@ version may break the API; every break is listed here.
 
 - Baldr needs Odin dev-2026-12. CMYK JPEGs still show their colours: Baldr
   turns them into RGB, since the decoder now hands them back as stored.
+- In a table whose rows drag, a row is dragged by its name (a cell's text or
+  icon), and a drag from the rest of the row draws a rubber band, as it does
+  where rows do not drag. A long list of files can be band-selected now.
 - A caret stops blinking, shown, after 10 seconds without input, and stays
   steady under reduced motion. A blink repaints only the caret.
 - A file dialog's `Ev.tag` is the command's `tag` (0 by default), where it
@@ -58,6 +61,9 @@ version may break the API; every break is listed here.
 
 ### Fixed
 
+- In a table whose rows drag, a press on a row's blank part that moved a
+  few pixels left a rubber band that followed the pointer once the button
+  was up, selecting rows as it went.
 - A chart rebuilt with unchanged data drew its labels from freed memory.
 - A node graph drew its titles from freed memory, did not repaint when its
   nodes changed, and leaked its ports on every build.

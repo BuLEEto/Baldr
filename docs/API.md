@@ -5010,7 +5010,7 @@ list :: proc(ui: ^Ui($Msg), count: int, row_height: f32 = 0, estimated_height: f
 
 table is a grid with a sticky header and virtual rows: only the visible rows exist as nodes (it is a `list` underneath). Columns are fixed (`width`) or flexible (`flex`, the default); the header's dividers show as hairlines, the pointer becomes a resize cursor over them and a guide runs down the table while one is dragged; a header cell dragged sideways moves its column to another slot (a drop indicator shows where). A click on a sortable header asks the app to sort (`on_sort`; the app reorders its data). With a header cell focused, Shift+Left/Right resizes and Ctrl+Left/Right reorders, so nothing needs the pointer. Columns wider together than the table scroll sideways, the header panning with the rows and the vertical bar staying in view: the wheel sideways (Shift+wheel), the horizontal bar, Left / Right in the body, or a header cell taking the keyboard.
 
-Rows are selected by click, Ctrl-click, Shift-click, and the keyboard cursor (Up/Down, Shift to extend, Space to toggle, Ctrl+A, Home/End, Page Up/Down) — the app-owned `Selection` is edited in place and `on_select` carries the cursor row; Enter or a double-click sends `on_activate`. Column order and dragged widths are the table's own state (like a scroll offset); columns are declared and cells built in the declared order regardless. Accessibility: Table named by `label`, Column_Header cells (Selected = sorted), Row (Selected) named by its first cell, Cell nodes; the table is the focusable widget.
+Rows are selected by click, Ctrl-click, Shift-click, and the keyboard cursor (Up/Down, Shift to extend, Space to toggle, Ctrl+A, Home/End, Page Up/Down) — the app-owned `Selection` is edited in place and `on_select` carries the cursor row; Enter or a double-click sends `on_activate`. A drag from a row's blank part (past its text) is a rubber band; with `drag` set, a row is dragged by its name. Column order and dragged widths are the table's own state (like a scroll offset); columns are declared and cells built in the declared order regardless. Accessibility: Table named by `label`, Column_Header cells (Selected = sorted), Row (Selected) named by its first cell, Cell nodes; the table is the focusable widget.
 
 ```odin
 first, last := baldr.table(ui, COLS, len(s.files), &s.sel, on_select = …, on_activate = …, sort = s.sort, on_sort = …, label = "Files"); {
@@ -5437,7 +5437,7 @@ Band_Pending :: struct {
 }
 ```
 
-Band_Pending is a press on the blank part of a table row (past a cell's text): a click there selects the row as usual, a drag past the slop turns it into a rubber band from the press point.
+Band_Pending is a press on the blank part of a table row (past a cell's text): a click there selects the row as usual, a drag past the slop turns it into a rubber band from the press point. Where rows drag, it is the name (a cell's text or icon) that lifts a row, never the blank part.
 
 ## widget_menu_bar.odin
 

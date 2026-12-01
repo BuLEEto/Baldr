@@ -191,13 +191,14 @@ table_rubber_band_from_the_background_selects_rows :: proc(t: ^testing.T) {
 FIXED_COLS := []Column{{title = "Name"}, {title = "Size", width = 80, numeric = true}}
 
 @(private = "file")
-fixed_view :: proc(ui: ^Ui(Ov_Msg), sel: ^Selection, ctx: bool) -> Node {
+fixed_view :: proc(ui: ^Ui(Ov_Msg), sel: ^Selection, ctx: bool, drag := false) -> Node {
 	set_viewport(&ui.tree, {600, 400})
 	begin_view(ui)
 	column(ui, flex = 1)
 	first, last := table(ui, FIXED_COLS, 50, sel,
 		on_select = proc(e: Ev(int)) -> Ov_Msg { return {kind = .Pick, i = e.value} },
-		on_context = proc(e: Ev(int)) -> Ov_Msg { return {kind = .Close_Pop, i = e.value} }, label = "Files", key = 3)
+		on_context = proc(e: Ev(int)) -> Ov_Msg { return {kind = .Close_Pop, i = e.value} },
+		drag = "file" if drag else "", label = "Files", key = 3)
 	for i in first ..< last {
 		table_row(ui, i)
 		cell_text(ui, fmt.tprintf("file-%02d", i))
@@ -216,14 +217,14 @@ fixed_view :: proc(ui: ^Ui(Ov_Msg), sel: ^Selection, ctx: bool) -> Node {
 }
 
 @(private = "file")
-fixed_settled :: proc(ui: ^Ui(Ov_Msg), sel: ^Selection, ctx: bool) -> Node {
-	v := fixed_view(ui, sel, ctx)
+fixed_settled :: proc(ui: ^Ui(Ov_Msg), sel: ^Selection, ctx: bool, drag := false) -> Node {
+	v := fixed_view(ui, sel, ctx, drag)
 	for _ in 0 ..< 3 {
 		ui.needs_rebuild = false
 		ui_after_events(ui, 1)
 		if !ui.needs_rebuild do break
 		ui.needs_rebuild = false
-		v = fixed_view(ui, sel, ctx)
+		v = fixed_view(ui, sel, ctx, drag)
 	}
 	return v
 }
@@ -294,6 +295,63 @@ table_rows_are_full_width_and_their_blank_parts_start_bands :: proc(t: ^testing.
 	clicked := false
 	for m2 in ui.msgs[n_before:] do if m2.kind == .Delete do clicked = true
 	testing.expect(t, clicked, "the item was clicked")
+}
+
+// A row's name is the item and the rest of it is blank, whether or not its
+// rows drag: a press on the blank part is a click, or a rubber band once it
+// travels, and the name is what lifts a row that drags. Either way the press
+// is over when the button comes up: moving afterwards selects nothing.
+@(test)
+a_rows_blank_part_bands_and_its_name_drags :: proc(t: ^testing.T) {
+	after :: proc(t: ^testing.T, ui: ^Ui(Ov_Msg), sel: ^Selection, from: [2]f32, what: string, drag: bool) {
+		want := selection_count(sel)
+		for k in 1 ..= 6 do pointer_move(ui, from + {f32(k) * 30, f32(k) * 45})
+		testing.expectf(t, ui.marquee == NODE_NONE, "rows drag %v, %s: no band follows the pointer once the button is up", drag, what)
+		testing.expectf(t, selection_count(sel) == want, "rows drag %v, %s: moving selected nothing (%d, was %d)", drag, what, selection_count(sel), want)
+	}
+	for drag in ([]bool{false, true}) {
+		ui: Ui(Ov_Msg)
+		ui_init(&ui)
+		defer ui_destroy(&ui)
+		sel := selection_make(multi = true)
+		defer selection_destroy(&sel)
+		tbl := fixed_settled(&ui, &sel, false, drag = drag)
+		ts := ui.tree.tables[tbl]
+		r0 := NODE_NONE
+		for n, ref in ui.rows do if ref.table == tbl && ref.index == 0 && node_valid(&ui.tree, n) do r0 = n
+		rd := node_get(&ui.tree, r0)
+		blank := [2]f32{rd.abs.x + 300, rd.abs.y + 10}
+
+		// a click whose hand drifts past a drag's threshold, short of a band's
+		drift := blank + {DRAG_THRESHOLD + 1, 0}
+		pointer_move(&ui, blank)
+		pointer_button(&ui, .Left, true, blank)
+		pointer_move(&ui, drift)
+		testing.expectf(t, !ui.drag.active, "rows drag %v: the blank part never lifts the row", drag)
+		pointer_button(&ui, .Left, false, drift)
+		testing.expectf(t, selection_contains(&sel, 0) && selection_count(&sel) == 1, "rows drag %v: a click on the row", drag)
+		after(t, &ui, &sel, drift, "after a drifting click", drag)
+
+		// a drag from the blank part: a band over three rows
+		pointer_move(&ui, blank)
+		pointer_button(&ui, .Left, true, blank)
+		to := [2]f32{blank.x, blank.y + 2.5 * ts.row_height}
+		pointer_move(&ui, to)
+		testing.expectf(t, ui.marquee == tbl && !ui.drag.active, "rows drag %v: a band (%v), not a drag (%v)", drag, ui.marquee == tbl, ui.drag.active)
+		testing.expectf(t, selection_count(&sel) == 3, "rows drag %v: the band holds three rows (%d)", drag, selection_count(&sel))
+		pointer_button(&ui, .Left, false, to)
+		testing.expect_value(t, ui.marquee, NODE_NONE)
+		after(t, &ui, &sel, to, "after a band", drag)
+
+		// the name is the item: where rows drag it lifts the row, and never bands
+		on_text := [2]f32{rd.abs.x + 20, rd.abs.y + 10}
+		pointer_move(&ui, on_text)
+		pointer_button(&ui, .Left, true, on_text)
+		pointer_move(&ui, on_text + {24, 0})
+		testing.expectf(t, ui.drag.active == drag && ui.marquee == NODE_NONE, "rows drag %v: from the name, drag %v, band %v", drag, ui.drag.active, ui.marquee != NODE_NONE)
+		pointer_button(&ui, .Left, false, on_text + {24, 0})
+		after(t, &ui, &sel, on_text + {24, 0}, "after a press on the name", drag)
+	}
 }
 
 @(test)

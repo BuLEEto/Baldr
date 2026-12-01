@@ -326,7 +326,8 @@ table_rows_drag_their_selection :: proc(t: ^testing.T) {
 	testing.expect(t, ok && ds.kind == "file" && ds.tag == 4 && ds.count == 2, "a selected row drags the selection")
 	ds7 := ui.drags[r7]
 	testing.expect_value(t, ds7.count, 1)
-	p := mid(&ui, r4)
+	r4d := node_get(&ui.tree, r4).abs
+	p := [2]f32{r4d.x + 16, r4d.y + r4d.h / 2} // on the name: the item, not the row's blank part
 	pointer_button(&ui, .Left, true, p)
 	pointer_move(&ui, p + {0, 20})
 	testing.expect(t, ui.drag.active && ui.drag.count == 2 && ui.drag.kind == "file")

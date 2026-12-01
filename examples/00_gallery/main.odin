@@ -1101,7 +1101,7 @@ page_table :: proc(s: ^State, ui: ^baldr.Ui(Msg)) {
 			return
 		}
 	}
-	baldr.text(ui, "Click, Ctrl-click and Shift-click select; arrows, Space, Ctrl+A and Enter work with the keyboard. Drag a header divider to resize, drag a header to reorder (Shift or Ctrl + arrows do the same), click a header to sort.", muted = true)
+	baldr.text(ui, "Click, Ctrl-click and Shift-click select; drag from beside a name to select with a band, drag a name to move it; arrows, Space, Ctrl+A and Enter work with the keyboard. Drag a header divider to resize, drag a header to reorder (Shift or Ctrl + arrows do the same), click a header to sort.", muted = true)
 	first, last := baldr.table(ui, FILE_COLS, 100_000, &s.sel,
 		on_select = proc(e: baldr.Ev(int)) -> Msg { return Select_Row{e.value} },
 		on_activate = proc(e: baldr.Ev(int)) -> Msg { return Open_Row{e.value} },

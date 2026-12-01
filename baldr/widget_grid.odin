@@ -252,7 +252,8 @@ grid_content :: proc(t: ^Tree, geom: Grid_Geom, pos: [2]f32) -> [2]f32 {
 
 // Band_Pending is a press on the blank part of a table row (past a cell's
 // text): a click there selects the row as usual, a drag past the slop turns
-// it into a rubber band from the press point.
+// it into a rubber band from the press point. Where rows drag, it is the
+// name (a cell's text or icon) that lifts a row, never the blank part.
 Band_Pending :: struct {
 	view:  Node,
 	start: [2]f32,
@@ -264,6 +265,7 @@ Band_Pending :: struct {
 @(private)
 grid_press :: proc(ui: ^Ui($Msg), pos: [2]f32) -> bool {
 	t := &ui.tree
+	ui.band_pending = {} // armed by this press or not at all: it decides whether the row's drag may start
 	hit := hit_test(t, pos) // the press must land in the list itself, not on something floating over it
 	if hit == NODE_NONE || overlay_child_of(t, hit) != NODE_NONE do return false
 	if ref, on_item := ui.rows[ui.pointer.hover]; on_item {
