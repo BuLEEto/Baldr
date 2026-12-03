@@ -1,5 +1,8 @@
 package baldr
 
+@(require) import "base:runtime"
+@(require) import "core:mem"
+@(require) import "core:strings"
 @(require) import "core:sync"
 @(require) import "core:testing"
 @(require) import "core:time"
@@ -38,6 +41,50 @@ drain_until_idle :: proc(mb: ^Mailbox(JMsg), jobs: ^[dynamic]^Job(JMsg), out: ^[
 
 @(private="file")
 count_wake :: proc(user: rawptr) { sync.atomic_add((^int)(user), 1) }
+
+@(private="file")
+Job_Alloc_Msg :: struct { s: string }
+
+// A job runs with the run's allocator, so what update hands it and what it
+// posts back are made and freed by one allocator, a tracking one included:
+// no leak reported for what the worker freed, and no bad free when update
+// frees what the worker made.
+@(test)
+a_job_allocates_with_the_runs_allocator :: proc(t: ^testing.T) {
+	track: mem.Tracking_Allocator
+	mem.tracking_allocator_init(&track, runtime.heap_allocator()) // an app's debug main: the heap, tracked
+	track.bad_free_callback = mem.tracking_allocator_bad_free_callback_add_to_array
+	defer mem.tracking_allocator_destroy(&track)
+	{
+		context.allocator = mem.tracking_allocator(&track)
+		mb: Mailbox(Job_Alloc_Msg)
+		jobs: [dynamic]^Job(Job_Alloc_Msg)
+		out: [dynamic]Job_Alloc_Msg
+		data := new_clone(Job_Alloc_Msg{s = strings.clone("request")}) // made in update, freed by the worker
+		work :: proc(j: ^Job(Job_Alloc_Msg)) {
+			req := (^Job_Alloc_Msg)(j.data)
+			delete(req.s)
+			free(req)
+			post(j, Job_Alloc_Msg{s = strings.repeat("result ", 40)}) // made by the worker, freed by update; not the request's size, so the heap cannot hand its block back
+		}
+		j := job_start(&mb, work, data, nil, 0)
+		testing.expect(t, j != nil, "a thread should start")
+		append(&jobs, j)
+		start := time.tick_now()
+		for len(jobs) > 0 && time.tick_since(start) < 2 * time.Second {
+			mailbox_drain(&mb, &jobs, &out)
+			time.sleep(time.Millisecond)
+		}
+		testing.expect_value(t, len(jobs), 0)
+		testing.expect_value(t, len(out), 1)
+		for m in out do delete(m.s)
+		delete(out)
+		delete(jobs)
+		delete(mb.mail)
+	}
+	testing.expectf(t, len(track.allocation_map) == 0, "nothing left allocated (%d): the worker's frees went through the run's allocator", len(track.allocation_map))
+	testing.expectf(t, len(track.bad_free_array) == 0, "no bad free (%d): the worker's allocations came from the run's allocator", len(track.bad_free_array))
+}
 
 @(test)
 job_posts_in_order_then_done :: proc(t: ^testing.T) {

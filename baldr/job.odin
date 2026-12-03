@@ -7,6 +7,7 @@ package baldr
 // worker never touches State and the view never waits on one. Posting
 // wakes the run loop, which otherwise sleeps.
 
+import "base:runtime"
 import "core:sync"
 import "core:thread"
 import "core:time"
@@ -69,7 +70,9 @@ JOB_QUIT_GRACE :: 1 * time.Second
 // says to stop; `on_done` (optional) then becomes a message carrying
 // Job_Done and the job's `tag`. `data` is handed to the worker untouched:
 // give it something the worker owns (and frees), never a pointer into
-// State.
+// State. The worker's `context.allocator` is the one update runs with, so
+// memory passes between them either way; it must be safe to use from two
+// threads at once (the heap and mem.Tracking_Allocator are, an arena is not).
 //
 //	case Start: return baldr.job(Msg, transfer, new_clone(Req{url = v.url}), on_done = Msg(Finished{}), tag = v.id)
 job :: proc($Msg: typeid, work: proc(^Job(Msg)), data: rawptr = nil, on_done: Handler(Msg, Job_Done) = nil, tag: u64 = 0) -> Cmd(Msg) {
@@ -96,8 +99,8 @@ batch :: proc($Msg: typeid, cmds: ..Cmd(Msg)) -> Cmd(Msg) {
 
 // post queues `m` for update from the worker thread and wakes the run
 // loop. The message is copied; anything it points to must stay valid
-// until update has handled it (heap-allocate strings and let update own
-// them).
+// until update has handled it (allocate strings with context.allocator,
+// which is update's, and let update own them).
 post :: proc(j: ^Job($Msg), m: Msg) {
 	mailbox_post(j.mailbox, Mail(Msg){msg = m})
 }
@@ -174,7 +177,13 @@ job_start :: proc(mb: ^Mailbox($Msg), work: proc(^Job(Msg)), data: rawptr, on_do
 		sync.atomic_store(&j.finished, true)
 		mailbox_post(j.mailbox, Mail(Msg){done = j}) // last: nothing posted after this is delivered
 	}
-	j.thread = thread.create_and_start_with_data(j, job_main)
+	// The run's allocator, not a fresh context's heap: what update hands the
+	// worker and what the worker posts back are freed on the other side, so
+	// one allocator must make and free both. The rest of the context is new,
+	// a temp allocator of its own included.
+	ctx := runtime.default_context()
+	ctx.allocator = context.allocator
+	j.thread = thread.create_and_start_with_data(j, job_main, init_context = ctx)
 	if j.thread == nil {
 		free(j)
 		return nil

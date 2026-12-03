@@ -24,9 +24,10 @@ import "core:sync"
 //	       +12     +5.2 KB  runa/cache.odin:179 shape_text_cached
 //
 // Allocations go through mem.Tracking_Allocator, so everything is slower;
-// judge speed without it. Worker threads' allocations are not counted
-// (workers start with their own context), nor is what the GPU driver or
-// platform libraries hold; the process line grows with those too. A free
+// judge speed without it. A job's allocations are counted, since a job
+// runs with the run's allocator; what the GPU driver, platform libraries
+// and Baldr's own heap-backed workers hold is not, and the process line
+// grows with those too. A free
 // of memory allocated before the run is passed to the heap; the tracker
 // only counts it.
 

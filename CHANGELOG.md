@@ -61,6 +61,11 @@ version may break the API; every break is listed here.
 
 ### Fixed
 
+- A job's worker allocated from the plain heap, whatever allocator the app
+  ran with. With a tracking allocator, what `update` handed a job was
+  reported as leaked and what the job posted back was a bad free; with any
+  other allocator it was a crash. A job now runs with the allocator `update`
+  runs with, which must be safe to use from two threads at once.
 - In a table whose rows drag, a press on a row's blank part that moved a
   few pixels left a rubber band that followed the pointer once the button
   was up, selecting rows as it went.

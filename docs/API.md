@@ -6272,7 +6272,7 @@ Mailbox carries messages from worker threads to the run loop.
 job :: proc($Msg: typeid, work: proc(^Job(Msg)), data: rawptr = nil, on_done: Handler(Msg, Job_Done) = nil, tag: u64 = 0) -> Cmd(Msg)
 ```
 
-job runs `work` on a thread of its own. The worker posts progress and results as messages and returns when finished, or when `cancelled` says to stop; `on_done` (optional) then becomes a message carrying Job_Done and the job's `tag`. `data` is handed to the worker untouched: give it something the worker owns (and frees), never a pointer into State.  case Start: return baldr.job(Msg, transfer, new_clone(Req{url = v.url}), on_done = Msg(Finished{}), tag = v.id)
+job runs `work` on a thread of its own. The worker posts progress and results as messages and returns when finished, or when `cancelled` says to stop; `on_done` (optional) then becomes a message carrying Job_Done and the job's `tag`. `data` is handed to the worker untouched: give it something the worker owns (and frees), never a pointer into State. The worker's `context.allocator` is the one update runs with, so memory passes between them either way; it must be safe to use from two threads at once (the heap and mem.Tracking_Allocator are, an arena is not).  case Start: return baldr.job(Msg, transfer, new_clone(Req{url = v.url}), on_done = Msg(Finished{}), tag = v.id)
 
 ### `cancel`
 
@@ -6296,7 +6296,7 @@ batch runs several commands from one update, in order.  return baldr.batch(Msg, 
 post :: proc(j: ^Job($Msg), m: Msg)
 ```
 
-post queues `m` for update from the worker thread and wakes the run loop. The message is copied; anything it points to must stay valid until update has handled it (heap-allocate strings and let update own them).
+post queues `m` for update from the worker thread and wakes the run loop. The message is copied; anything it points to must stay valid until update has handled it (allocate strings with context.allocator, which is update's, and let update own them).
 
 ### `Poster`
 
