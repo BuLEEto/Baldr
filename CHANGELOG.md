@@ -61,6 +61,11 @@ version may break the API; every break is listed here.
 
 ### Fixed
 
+- On macOS glyph and picture uploads went straight into a texture that a
+  frame still on the GPU could be sampling, so a picture changed every frame,
+  such as video, could show in the frame before its own. They are copied on
+  the next frame's command buffer now, ahead of its draws, as on Linux and
+  Windows.
 - On macOS pictures, colour emoji and theme icons were drawn lighter than on
   Linux and Windows, as were canvases in sRGB, Display P3 or Adobe RGB: their
   colours were gamma-encoded twice. They now match the other platforms.

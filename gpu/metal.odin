@@ -67,9 +67,21 @@ FRAMES_IN_FLIGHT :: 2
 // command buffer keeps what it uses alive, not unchanged.
 @(private)
 Frame :: struct {
-	vbuf: ^MTL.Buffer,
-	cap:  int,
-	cmd:  ^MTL.CommandBuffer, // retained until it is known to have finished
+	vbuf:   ^MTL.Buffer,
+	cap:    int,
+	cmd:    ^MTL.CommandBuffer, // retained until it is known to have finished
+	retire: [dynamic]Buffer,    // atlas uploads' staging, given back once `cmd` has finished
+}
+
+// Upload is an atlas copy waiting for the next frame: its bytes are already
+// in `staging`, so the caller may reuse its pixels at once, and the copy is
+// recorded on that frame's command buffer, after anything still sampling
+// the page.
+@(private)
+Upload :: struct {
+	page:       Page,
+	x, y, w, h: u32,
+	staging:    Buffer,
 }
 
 // Renderer is the device and everything hanging off it. Its first fields are
@@ -101,6 +113,7 @@ Renderer :: struct {
 	canvas_ops:        [dynamic]Canvas_Op,
 	canvas_batches:    [dynamic]^Canvas_Batch,
 	staging:           Staging, // staging buffers kept to be used again (canvas_staging.odin)
+	uploads:           [dynamic]Upload, // atlas copies for the next frame
 	writing:           bool,    // a canvas_write_begin is open (canvas_queue.odin)
 	writing_said:      bool,    // …and one was left open: said once, not once a frame
 	canvas_next_read:  u32,
@@ -242,6 +255,7 @@ init :: proc(r: ^Renderer, instance_exts: []cstring, app_name: cstring) -> (ok: 
 
 destroy :: proc(r: ^Renderer) {
 	device_teardown(r)
+	delete(r.uploads)
 	delete(r.verts)
 	delete(r.batches)
 	delete(r.clips)
@@ -312,11 +326,13 @@ recover :: proc(r: ^Renderer) -> bool {
 // entries back from the layers it saved.
 @(private)
 device_teardown :: proc(r: ^Renderer) {
+	for &u in r.uploads do buffer_destroy(r, &u.staging)
+	clear(&r.uploads)
 	canvas_shutdown(r)
 	blur_destroy(r)
 	for i in 0 ..< MAX_PAGES do if r.pages[i].used && r.pages[i].tex != nil do r.pages[i].tex->release()
 	r.pages = {}
-	for &ts in r.targets do target_frames_release(&ts)
+	for &ts in r.targets do target_frames_release(r, &ts)
 	r.targets = {}
 	if r.blur_pipeline != nil { r.blur_pipeline->release(); r.blur_pipeline = nil }
 	if r.copy_pipeline != nil { r.copy_pipeline->release(); r.copy_pipeline = nil }
@@ -343,9 +359,8 @@ page_state :: proc(r: ^Renderer, p: Page) -> ^Page_State {
 }
 
 // page_make makes an atlas or picture page. `mips` is not honoured yet: an
-// atlas never wants them and a picture's would have to be generated on a
-// command buffer, where atlas_upload writes from the CPU with replaceRegion.
-// Canvases, which do want them, go through canvas_make instead.
+// atlas never wants them, and a picture's would be built after its uploads in
+// uploads_record. Canvases, which do want them, go through canvas_make instead.
 @(private)
 page_make :: proc(r: ^Renderer, format: Page_Format, size: [2]u32, mips: bool) -> Page {
 	slot := -1
@@ -376,19 +391,57 @@ picture_create :: proc(r: ^Renderer, size: [2]u32) -> Page {
 	return page_make(r, .RGBA8, size, true)
 }
 
+// atlas_upload copies `pixels` (w*h*bpp bytes, row-major) into the
+// rectangle of `page`. The bytes go into a staging buffer now and reach the
+// texture at the start of the next render() of any target, before its
+// draws: never from the CPU into a texture a frame in flight may sample.
 atlas_upload :: proc(r: ^Renderer, page: Page, x, y, w, h: u32, pixels: []u8) {
 	ps := page_state(r, page)
 	if ps == nil || ps.tex == nil || w == 0 || h == 0 do return
-	bpp := u32(ps.format == .RGBA8 ? 4 : 1)
-	if len(pixels) < int(w * h * bpp) do return
-	ps.tex->replaceRegion(
-		MTL.Region{{NS.UInteger(x), NS.UInteger(y), 0}, {NS.UInteger(w), NS.UInteger(h), 1}},
-		0, raw_data(pixels), NS.UInteger(w * bpp))
+	if x + w > ps.size.x || y + h > ps.size.y do return
+	need := int(w) * int(h) * (ps.format == .RGBA8 ? 4 : 1)
+	if len(pixels) < need do return
+	staging, ok := staging_take(r, need, .Upload)
+	if !ok do return
+	mem.copy(staging.ptr, raw_data(pixels), need)
+	append(&r.uploads, Upload{page = page, x = x, y = y, w = w, h = h, staging = staging})
 }
 
+// uploads_record copies the pending uploads into their pages on `cb`, ahead
+// of the frame's draws, and holds their staging until `frame` has finished.
+@(private)
+uploads_record :: proc(r: ^Renderer, cb: ^MTL.CommandBuffer, frame: ^Frame) {
+	if len(r.uploads) == 0 do return
+	enc := cb->blitCommandEncoder()
+	for &u in r.uploads {
+		ps := page_state(r, u.page)
+		if enc == nil || ps == nil || ps.tex == nil {
+			staging_give(r, &u.staging)
+			continue
+		}
+		bpp := u32(ps.format == .RGBA8 ? 4 : 1)
+		enc->copyFromBuffer(u.staging.buf, 0, NS.UInteger(u.w * bpp), NS.UInteger(u.w * u.h * bpp),
+			MTL.Size{NS.UInteger(u.w), NS.UInteger(u.h), 1},
+			ps.tex, 0, 0, MTL.Origin{NS.UInteger(u.x), NS.UInteger(u.y), 0})
+		append(&frame.retire, u.staging)
+	}
+	if enc != nil do enc->endEncoding()
+	clear(&r.uploads)
+}
+
+// atlas_destroy frees a page. Its pending uploads go with it, or they would
+// land in the next page made in its slot.
 atlas_destroy :: proc(r: ^Renderer, page: Page) {
 	ps := page_state(r, page)
 	if ps == nil do return
+	for i := 0; i < len(r.uploads); {
+		if r.uploads[i].page == page {
+			buffer_destroy(r, &r.uploads[i].staging)
+			unordered_remove(&r.uploads, i)
+		} else {
+			i += 1
+		}
+	}
 	if ps.tex != nil do ps.tex->release()
 	ps^ = {}
 }
@@ -430,7 +483,7 @@ target_resize :: proc(r: ^Renderer, t: Target, size_px: [2]u32) {
 
 target_remove :: proc(r: ^Renderer, t: Target) {
 	if ts := target_state(r, t); ts != nil {
-		target_frames_release(ts)
+		target_frames_release(r, ts)
 		ts^ = {}
 	}
 }
@@ -439,10 +492,12 @@ target_remove :: proc(r: ^Renderer, t: Target) {
 // buffers that drew from them. Nothing waits: those command buffers keep the
 // buffers alive until they finish.
 @(private)
-target_frames_release :: proc(ts: ^Target_State) {
+target_frames_release :: proc(r: ^Renderer, ts: ^Target_State) {
 	for &f in ts.frames {
 		if f.cmd != nil do f.cmd->release()
 		if f.vbuf != nil do f.vbuf->release()
+		for &b in f.retire do buffer_destroy(r, &b)
+		delete(f.retire)
 		f = {}
 	}
 }
@@ -481,6 +536,8 @@ render :: proc(r: ^Renderer, t: Target, cmds: []Cmd, clear: [4]f32, damage: [][4
 		frame.cmd->release()
 		frame.cmd = nil
 	}
+	for &b in frame.retire do staging_give(r, &b)
+	clear_dynamic_array(&frame.retire)
 	need := len(r.verts) * size_of(Vertex)
 	if need > frame.cap {
 		if frame.vbuf != nil do frame.vbuf->release()
@@ -505,6 +562,7 @@ render :: proc(r: ^Renderer, t: Target, cmds: []Cmd, clear: [4]f32, damage: [][4
 	viewport := [2]f32{f32(ts.size_px.x), f32(ts.size_px.y)}
 	cb := r.queue->commandBuffer()
 	r.blur_tex = nil
+	uploads_record(r, cb, frame)
 
 	// Opening the scene encoder is a closure because a .Blur batch has to
 	// close it, run the blur passes, and open another that *loads* what was
