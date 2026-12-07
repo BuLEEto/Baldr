@@ -61,6 +61,9 @@ version may break the API; every break is listed here.
 
 ### Fixed
 
+- On macOS pictures, colour emoji and theme icons were drawn lighter than on
+  Linux and Windows, as were canvases in sRGB, Display P3 or Adobe RGB: their
+  colours were gamma-encoded twice. They now match the other platforms.
 - On macOS a window could be drawn with another window's shapes, or a frame
   with the next one's: the Metal renderer kept one vertex buffer for every
   window and refilled it while the GPU was still drawing from it. Each window

@@ -355,7 +355,9 @@ page_make :: proc(r: ^Renderer, format: Page_Format, size: [2]u32, mips: bool) -
 	td := MTL.TextureDescriptor.alloc()->init()
 	defer td->release()
 	td->setTextureType(._2D)
-	td->setPixelFormat(format == .RGBA8 ? .RGBA8Unorm : .R8Unorm)
+	// sRGB, as Vulkan's R8G8B8A8_SRGB: a picture's or an emoji's bytes are
+	// sRGB and the pipeline blends in linear light, so sampling decodes them.
+	td->setPixelFormat(format == .RGBA8 ? .RGBA8Unorm_sRGB : .R8Unorm)
 	td->setWidth(NS.UInteger(size.x))
 	td->setHeight(NS.UInteger(size.y))
 	td->setUsage({.ShaderRead})
@@ -563,15 +565,16 @@ render :: proc(r: ^Renderer, t: Target, cmds: []Cmd, clear: [4]f32, damage: [][4
 	}
 	enc->endEncoding()
 
+	// Kept to wait on before this slot's buffer is written again.
+	frame.cmd = cb
+	frame.cmd->retain()
+	ts.slot = (ts.slot + 1) % FRAMES_IN_FLIGHT
+
 	// During a live resize AppKit stretches the old contents to the new bounds
 	// until a frame arrives. `presentsWithTransaction` (set by platform/cocoa's
 	// metal_layer) puts the present in the CATransaction that carries the
 	// bounds change, so both land together, at the cost of a
 	// waitUntilScheduled stall.
-	// Kept to wait on before this slot's buffer is written again.
-	frame.cmd = cb
-	frame.cmd->retain()
-	ts.slot = (ts.slot + 1) % FRAMES_IN_FLIGHT
 	if ts.layer->presentsWithTransaction() {
 		cb->commit()
 		cb->waitUntilScheduled()

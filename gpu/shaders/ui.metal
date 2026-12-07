@@ -67,6 +67,29 @@ static float sd_round_rect_c(float2 p, float2 half_size, float r, uint square) {
 
 static float coverage(float d) { return clamp(0.5 - d, 0.0, 1.0); }
 
+// A canvas's values to linear sRGB: the space's curve undone, then its
+// primaries mapped to sRGB's (D65 throughout; matrices from the primaries).
+// Colours outside sRGB are clipped by the target for now.
+static float srgb_decode(float c) {
+    return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4);
+}
+static float3 canvas_decode(float3 c, uint space) {
+    if (space == 3u) return c;                                   // linear
+    if (space == 2u) {                                           // Adobe RGB (1998): gamma 563/256
+        float3 l = pow(max(c, float3(0.0)), float3(2.19921875));
+        return float3(1.3983557 * l.r - 0.3983557 * l.g,
+                      l.g,
+                      -0.0429290 * l.g + 1.0429290 * l.b);
+    }
+    float3 l = float3(srgb_decode(c.r), srgb_decode(c.g), srgb_decode(c.b));
+    if (space == 1u) {                                           // Display P3: sRGB's curve, wider primaries
+        return float3( 1.2249402 * l.r - 0.2249402 * l.g,
+                      -0.0420570 * l.r + 1.0420570 * l.g,
+                      -0.0196376 * l.r - 0.0786360 * l.g + 1.0982736 * l.b);
+    }
+    return l;                                                    // sRGB
+}
+
 static float2 erf2(float2 x) {
     float2 s = sign(x), a = abs(x);
     x = 1.0 + (0.278393 + (0.230389 + 0.078108 * (a * a)) * a) * a;
@@ -166,6 +189,7 @@ fragment float4 f_main(V_Out in [[stage_in]],
         float  r         = clamp(in.v_params.x, 0.0, min(half_size.x, half_size.y));
         float  cov       = coverage(sd_round_rect_c(in.v_pos - centre, half_size, r, square));
         float4 t         = tex.sample(samp, in.v_uv);
+        if (((in.v_kind >> 13u) & 1u) != 0u) t.rgb = canvas_decode(t.rgb, (in.v_kind >> 14u) & 3u);
         return float4(t.rgb * in.v_color.rgb, t.a * in.v_color.a * cov);
     }
 
