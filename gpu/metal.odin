@@ -54,6 +54,22 @@ Target_State :: struct {
 	used:    bool,
 	layer:   ^CA.MetalLayer,
 	size_px: [2]u32,
+	frames:  [FRAMES_IN_FLIGHT]Frame,
+	slot:    int, // the frame drawn next
+}
+
+// FRAMES_IN_FLIGHT is how many of a target's frames may be on the GPU at
+// once, as on Vulkan: each has its own vertex buffer.
+FRAMES_IN_FLIGHT :: 2
+
+// Frame is one of a target's vertex buffers and the command buffer that last
+// drew from it. The CPU writes the buffer only once that has completed: a
+// command buffer keeps what it uses alive, not unchanged.
+@(private)
+Frame :: struct {
+	vbuf: ^MTL.Buffer,
+	cap:  int,
+	cmd:  ^MTL.CommandBuffer, // retained until it is known to have finished
 }
 
 // Renderer is the device and everything hanging off it. Its first fields are
@@ -74,8 +90,6 @@ Renderer :: struct {
 	white:    Page, // the 1x1 page a quad samples, as WHITE_PAGE on Vulkan
 	pages:    [MAX_PAGES]Page_State,
 	targets:  [MAX_TARGETS]Target_State,
-	vbuf:     ^MTL.Buffer,
-	vbuf_cap: int,
 
 	// frosted glass
 	blur_pipeline: ^MTL.RenderPipelineState,
@@ -302,9 +316,8 @@ device_teardown :: proc(r: ^Renderer) {
 	blur_destroy(r)
 	for i in 0 ..< MAX_PAGES do if r.pages[i].used && r.pages[i].tex != nil do r.pages[i].tex->release()
 	r.pages = {}
+	for &ts in r.targets do target_frames_release(&ts)
 	r.targets = {}
-	if r.vbuf != nil { r.vbuf->release(); r.vbuf = nil }
-	r.vbuf_cap = 0
 	if r.blur_pipeline != nil { r.blur_pipeline->release(); r.blur_pipeline = nil }
 	if r.copy_pipeline != nil { r.copy_pipeline->release(); r.copy_pipeline = nil }
 	if r.mip_sampler != nil { r.mip_sampler->release(); r.mip_sampler = nil }
@@ -414,7 +427,22 @@ target_resize :: proc(r: ^Renderer, t: Target, size_px: [2]u32) {
 }
 
 target_remove :: proc(r: ^Renderer, t: Target) {
-	if ts := target_state(r, t); ts != nil do ts^ = {}
+	if ts := target_state(r, t); ts != nil {
+		target_frames_release(ts)
+		ts^ = {}
+	}
+}
+
+// target_frames_release lets go of a target's vertex buffers and the command
+// buffers that drew from them. Nothing waits: those command buffers keep the
+// buffers alive until they finish.
+@(private)
+target_frames_release :: proc(ts: ^Target_State) {
+	for &f in ts.frames {
+		if f.cmd != nil do f.cmd->release()
+		if f.vbuf != nil do f.vbuf->release()
+		f = {}
+	}
 }
 
 // target_fault says why the last target_add failed (api.odin).
@@ -443,14 +471,22 @@ render :: proc(r: ^Renderer, t: Target, cmds: []Cmd, clear: [4]f32, damage: [][4
 	build_batches(r, cmds, ts.size_px)
 	if len(r.verts) == 0 do return .Skipped
 
-	need := len(r.verts) * size_of(Vertex)
-	if need > r.vbuf_cap {
-		if r.vbuf != nil do r.vbuf->release()
-		r.vbuf_cap = max(need * 2, 64 * 1024)
-		r.vbuf = r.dev->newBufferWithLength(NS.UInteger(r.vbuf_cap), {})
-		if r.vbuf == nil { r.vbuf_cap = 0; return .Error }
+	// This slot's last frame must be done reading the buffer before it is
+	// written: two frames back, so it almost always is.
+	frame := &ts.frames[ts.slot]
+	if frame.cmd != nil {
+		frame.cmd->waitUntilCompleted()
+		frame.cmd->release()
+		frame.cmd = nil
 	}
-	mem.copy(r.vbuf->contents(), raw_data(r.verts), need)
+	need := len(r.verts) * size_of(Vertex)
+	if need > frame.cap {
+		if frame.vbuf != nil do frame.vbuf->release()
+		frame.cap = max(need * 2, 64 * 1024)
+		frame.vbuf = r.dev->newBufferWithLength(NS.UInteger(frame.cap), {})
+		if frame.vbuf == nil { frame.cap = 0; return .Error }
+	}
+	mem.copy(frame.vbuf->contents(), raw_data(r.verts), need)
 
 	drawable := ts.layer->nextDrawable()
 	// Not released: nextDrawable is autoreleased and the frame pool owns it.
@@ -471,7 +507,7 @@ render :: proc(r: ^Renderer, t: Target, cmds: []Cmd, clear: [4]f32, damage: [][4
 	// Opening the scene encoder is a closure because a .Blur batch has to
 	// close it, run the blur passes, and open another that *loads* what was
 	// already drawn rather than clearing it.
-	scene_enc :: proc(r: ^Renderer, cb: ^MTL.CommandBuffer, drawable_tex: ^MTL.Texture,
+	scene_enc :: proc(r: ^Renderer, cb: ^MTL.CommandBuffer, drawable_tex: ^MTL.Texture, vbuf: ^MTL.Buffer,
 		clear: [4]f32, first: bool, viewport: ^[2]f32) -> ^MTL.RenderCommandEncoder {
 		pass := MTL.RenderPassDescriptor.renderPassDescriptor()
 		a := pass->colorAttachments()->object(0)
@@ -481,21 +517,21 @@ render :: proc(r: ^Renderer, t: Target, cmds: []Cmd, clear: [4]f32, damage: [][4
 		if first do a->setClearColor(MTL.ClearColor{f64(clear.r), f64(clear.g), f64(clear.b), f64(clear.a)})
 		e := cb->renderCommandEncoderWithDescriptor(pass)
 		e->setRenderPipelineState(r.pipeline)
-		e->setVertexBuffer(r.vbuf, 0, 0)
+		e->setVertexBuffer(vbuf, 0, 0)
 		e->setVertexBytes(([^]byte)(viewport)[:size_of([2]f32)], 1)
 		e->setFragmentSamplerState(r.sampler, 0)
 		return e
 	}
 
 	dtex := drawable->texture()
-	enc := scene_enc(r, cb, dtex, clear, true, &viewport)
+	enc := scene_enc(r, cb, dtex, frame.vbuf, clear, true, &viewport)
 
 	for b in r.batches {
 		if b.kind == .Blur {
 			// Everything so far is on the drawable; blur it and carry on.
 			enc->endEncoding()
 			blur_run(r, cb, dtex, ts.size_px, b.blur)
-			enc = scene_enc(r, cb, dtex, clear, false, &viewport)
+			enc = scene_enc(r, cb, dtex, frame.vbuf, clear, false, &viewport)
 			continue
 		}
 		if b.count == 0 do continue
@@ -532,6 +568,10 @@ render :: proc(r: ^Renderer, t: Target, cmds: []Cmd, clear: [4]f32, damage: [][4
 	// metal_layer) puts the present in the CATransaction that carries the
 	// bounds change, so both land together, at the cost of a
 	// waitUntilScheduled stall.
+	// Kept to wait on before this slot's buffer is written again.
+	frame.cmd = cb
+	frame.cmd->retain()
+	ts.slot = (ts.slot + 1) % FRAMES_IN_FLIGHT
 	if ts.layer->presentsWithTransaction() {
 		cb->commit()
 		cb->waitUntilScheduled()

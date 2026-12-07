@@ -61,6 +61,10 @@ version may break the API; every break is listed here.
 
 ### Fixed
 
+- On macOS a window could be drawn with another window's shapes, or a frame
+  with the next one's: the Metal renderer kept one vertex buffer for every
+  window and refilled it while the GPU was still drawing from it. Each window
+  now has one per frame in flight, refilled once the GPU is done with it.
 - A job's worker allocated from the plain heap, whatever allocator the app
   ran with. With a tracking allocator, what `update` handed a job was
   reported as leaked and what the job posted back was a bad free; with any
