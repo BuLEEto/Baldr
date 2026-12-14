@@ -61,6 +61,10 @@ version may break the API; every break is listed here.
 
 ### Fixed
 
+- A finished job kept its thread's temp memory: every job leaked its temp
+  arena, 4 MB at least, so an app running jobs grew without end. The arena
+  is freed when the job ends, and takes its blocks from the run's allocator,
+  as the job's other memory does.
 - On macOS glyph and picture uploads went straight into a texture that a
   frame still on the GPU could be sampling, so a picture changed every frame,
   such as video, could show in the frame before its own. They are copied on

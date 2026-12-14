@@ -86,6 +86,39 @@ a_job_allocates_with_the_runs_allocator :: proc(t: ^testing.T) {
 	testing.expectf(t, len(track.bad_free_array) == 0, "no bad free (%d): the worker's allocations came from the run's allocator", len(track.bad_free_array))
 }
 
+// A finished job gives its temp memory back: its thread's arena takes its
+// blocks from the run's allocator and is freed when the job ends, so jobs
+// that each fill it leave nothing allocated, however many run.
+@(test)
+a_finished_job_gives_back_its_temp_memory :: proc(t: ^testing.T) {
+	track: mem.Tracking_Allocator
+	mem.tracking_allocator_init(&track, runtime.heap_allocator())
+	track.bad_free_callback = mem.tracking_allocator_bad_free_callback_add_to_array
+	defer mem.tracking_allocator_destroy(&track)
+	{
+		context.allocator = mem.tracking_allocator(&track)
+		mb: Mailbox(JMsg)
+		jobs: [dynamic]^Job(JMsg)
+		out: [dynamic]JMsg
+		work :: proc(j: ^Job(JMsg)) {
+			scratch := make([]u8, 1 << 20, context.temp_allocator)
+			scratch[len(scratch) - 1] = 1
+		}
+		for _ in 0 ..< 3 {
+			j := job_start(&mb, work, nil, nil, 0)
+			testing.expect(t, j != nil, "a thread should start")
+			append(&jobs, j)
+		}
+		testing.expect(t, drain_until_idle(&mb, &jobs, &out), "the jobs should finish and be reaped")
+		delete(out)
+		delete(jobs)
+		delete(mb.mail)
+	}
+	testing.expectf(t, track.total_memory_allocated >= 3 << 20, "the jobs' temp arenas come from the run's allocator (%d bytes seen)", track.total_memory_allocated)
+	testing.expectf(t, len(track.allocation_map) == 0, "a finished job's temp arena is freed (%d allocation(s) left, %d bytes)", len(track.allocation_map), track.current_memory_allocated)
+	testing.expectf(t, len(track.bad_free_array) == 0, "no bad free (%d)", len(track.bad_free_array))
+}
+
 @(test)
 job_posts_in_order_then_done :: proc(t: ^testing.T) {
 	wakes: int

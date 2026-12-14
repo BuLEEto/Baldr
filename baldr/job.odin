@@ -173,9 +173,20 @@ job_start :: proc(mb: ^Mailbox($Msg), work: proc(^Job(Msg)), data: rawptr, on_do
 	j.tag = tag
 	job_main :: proc(p: rawptr) {
 		j := (^Job(Msg))(p)
+		// This thread's temp arena: its blocks come from the run's allocator,
+		// as the job's own memory does, and freeing it is ours, because
+		// core:thread leaves that to a thread given an init_context.
+		when !runtime.NO_DEFAULT_TEMP_ALLOCATOR {
+			tmp := &runtime.global_default_temp_allocator_data
+			owned := context.temp_allocator.data == tmp
+			if owned do tmp.arena.backing_allocator = context.allocator
+		}
 		j.work(j)
 		sync.atomic_store(&j.finished, true)
-		mailbox_post(j.mailbox, Mail(Msg){done = j}) // last: nothing posted after this is delivered
+		mailbox_post(j.mailbox, Mail(Msg){done = j}) // nothing posted after this is delivered
+		when !runtime.NO_DEFAULT_TEMP_ALLOCATOR {
+			if owned do runtime.default_temp_allocator_destroy(tmp)
+		}
 	}
 	// The run's allocator, not a fresh context's heap: what update hands the
 	// worker and what the worker posts back are freed on the other side, so
