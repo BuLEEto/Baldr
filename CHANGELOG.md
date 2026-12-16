@@ -61,6 +61,11 @@ version may break the API; every break is listed here.
 
 ### Fixed
 
+- In a wrapped `text_area` or `code_editor`, clicks, selections, Home, End,
+  Up and Down went to the wrong place on the lines after an emoji made of
+  several characters (a heart, a flag, a skin tone), a ligature or a composed
+  accent. Where a line starts was counted from its glyphs, and those draw
+  fewer than they have characters.
 - A finished job kept its thread's temp memory: every job leaked its temp
   arena, 4 MB at least, so an app running jobs grew without end. The arena
   is freed when the job ends, and takes its blocks from the run's allocator,

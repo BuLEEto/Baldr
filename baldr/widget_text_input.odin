@@ -483,13 +483,10 @@ input_line_height :: proc(t: ^Tree, size: f32, family: Family_Id = 0) -> f32 {
 // of that cluster, or the full width at the end — read off the same laid-out
 // line render_text draws, so the caret sits exactly between the glyphs.
 //
-// runa's per-glyph `cluster` is the source byte offset, except that a GSUB
-// ligation (e.g. ccmp composing e + U+0301) leaves the glyphs after it with
-// stale offsets (shape.odin re-syncs by truncation). Clusters are therefore
-// trusted only when the line is provably 1:1 with the codepoints and
-// non-decreasing; otherwise the prefix is measured through the same engine
-// and shape cache, which can differ from the drawn pen only by a kerning
-// pair across the caret.
+// A line with a glyph for every codepoint is read off its glyphs. One with a
+// ligature has stops inside a glyph ("f|i"), so there the prefix is measured
+// instead, through the same engine and shape cache; that can differ from the
+// drawn pen only by a kerning pair across the caret.
 @(private)
 input_caret_x :: proc(t: ^Tree, s: ^Text_Input_State, db: int) -> f32 {
 	off := clamp(db, 0, len(s.display))

@@ -1532,8 +1532,7 @@ block_indent :: proc(t: ^Tree, s: ^Text_Area_State, b: int) -> f32 {
 
 // block_spans splits block `b` into wrapped lines the way the renderer
 // will draw it: from the rich layout, through the text engine when there
-// is one (clusters give the byte ranges; a ligature-shuffled line falls
-// back to rune counting), else the headless monospace rule.
+// is one (line_starts), else the headless monospace rule.
 @(private)
 block_spans :: proc(t: ^Tree, s: ^Text_Area_State, b: int, allocator := context.temp_allocator) -> []Line_Span {
 	out := make([dynamic]Line_Span, allocator)
@@ -1570,48 +1569,9 @@ block_spans :: proc(t: ^Tree, s: ^Text_Area_State, b: int, allocator := context.
 		append(&out, Line_Span{end = len(str)})
 		return out[:]
 	}
-	total := 0
-	for l in lines do total += len(l.glyphs)
-	clusters_ok := total == utf8.rune_count_in_string(str)
-	if clusters_ok {
-		prev := -1
-		for l in lines do for g in l.glyphs {
-			c := int(g.cluster)
-			if c < prev || c >= len(str) {
-				clusters_ok = false
-				break
-			}
-			prev = c
-		}
-	}
-	start := 0
-	runes_before := 0
-	for l, i in lines {
-		end: int
-		if i == len(lines) - 1 {
-			end = len(str)
-		} else if clusters_ok && len(lines[i + 1].glyphs) > 0 {
-			end = int(lines[i + 1].glyphs[0].cluster)
-		} else {
-			end = grapheme_snap(str, rune_offset(str, runes_before + len(l.glyphs)))
-		}
-		if end < start do end = start
-		append(&out, Line_Span{start = start, end = end, width = l.width})
-		start = end
-		runes_before += len(l.glyphs)
-	}
+	starts := line_starts(lines, len(str))
+	for l, i in lines do append(&out, Line_Span{start = starts[i], end = starts[i + 1], width = l.width})
 	return out[:]
-}
-
-@(private)
-rune_offset :: proc(s: string, n: int) -> int {
-	i, count := 0, 0
-	for count < n && i < len(s) {
-		_, w := utf8.decode_rune_in_string(s[i:])
-		i += w
-		count += 1
-	}
-	return i
 }
 
 // span_x is the x of source byte `off` within its line (a prefix width);
@@ -1700,8 +1660,8 @@ span_x_disp :: proc(t: ^Tree, s: ^Text_Area_State, b: int, sp: Line_Span, off: i
 //
 // The code painter asks for one x per token, and shaping a prefix for each
 // is quadratic in the line. One block's worth is kept, which is all a
-// painter walking a line needs. nil = answer it the slow way (a ligature
-// shuffled the clusters, or there is no engine).
+// painter walking a line needs. nil = answer it the slow way (there is no
+// engine).
 @(private)
 area_cum :: proc(t: ^Tree, s: ^Text_Area_State, b: int) -> []f32 {
 	te := t.text
@@ -1726,11 +1686,15 @@ area_cum :: proc(t: ^Tree, s: ^Text_Area_State, b: int) -> []f32 {
 			x += g.x_advance
 		}
 	}
-	// a byte inside a cluster takes the x of the next one; the bytes after
-	// the last glyph take the last line's width
-	run := lines[len(lines) - 1].width
-	for i := len(s.cum) - 1; i >= 0; i -= 1 {
-		if s.cum[i] < 0 { s.cum[i] = run } else { run = s.cum[i] }
+	// a byte inside a cluster takes the x of the next one on its line; those
+	// after a line's last glyph take the line's width
+	starts := line_starts(lines, len(str))
+	s.cum[len(str)] = lines[len(lines) - 1].width
+	for l, li in lines {
+		run := l.width
+		for i := starts[li + 1] - 1; i >= starts[li]; i -= 1 {
+			if s.cum[i] < 0 { s.cum[i] = run } else { run = s.cum[i] }
+		}
 	}
 	s.cum_block, s.cum_stamp, s.cum_key, s.cum_len, s.cum_valid = b, stamp, key, len(str), true
 	return s.cum[:]

@@ -595,6 +595,22 @@ glyph_slot :: proc(te: ^Text_Engine, font: ^runa.Font, gid: runa.Glyph_ID, px: f
 // left to right and its right side when it runs right to left, so a caret,
 // a click and a selection land where the eye expects in Arabic and Hebrew.
 
+// line_starts is the byte each wrapped line of a `size`-byte text starts at,
+// then `size`: the lowest one drawn on it, whichever end of the line that is.
+// Never counted from glyphs, since a ligature, an emoji and its selector or a
+// composed accent draws fewer than it has characters. A line with nothing
+// drawn on it starts where the next one does.
+@(private)
+line_starts :: proc(lines: []runa.Line, size: int, allocator := context.temp_allocator) -> []int {
+	out := make([]int, len(lines) + 1, allocator)
+	out[len(lines)] = size
+	for i := len(lines) - 1; i > 0; i -= 1 {
+		out[i] = out[i + 1]
+		for g in lines[i].glyphs do out[i] = min(out[i], int(g.cluster))
+	}
+	return out
+}
+
 // line_has_rtl says whether any of a line's glyphs runs right to left.
 @(private)
 line_has_rtl :: proc(glyphs: []runa.Paragraph_Glyph) -> bool {
