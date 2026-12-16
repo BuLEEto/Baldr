@@ -141,13 +141,10 @@ a_field_can_line_its_figures_up :: proc(t: ^testing.T) {
 	testing.expect_value(t, caret_x_at(&ui, &ones, true), caret_x_at(&ui, &zeros, true))
 }
 
-// The field measures a caret two ways: off the laid-out line when its
-// glyph clusters are 1:1 with the characters (digits always are), and
-// through `prefix_width` when a ligature or a composition has made them
-// not. Both have to ask for the same figures, or a caret in a field that
-// holds "1fi1" lands in a different place from one holding "0fi0".
+// A composed letter between the digits (e + U+0301 is one glyph) changes
+// neither the measure's figures nor the field's.
 @(test)
-the_fallback_measurer_lines_its_figures_up_too :: proc(t: ^testing.T) {
+figures_line_up_beside_a_composed_letter :: proc(t: ^testing.T) {
 	ui: Ui(Figs_Msg)
 	te: Text_Engine
 	tabfx_engine(t, &ui, &te)
@@ -155,12 +152,9 @@ the_fallback_measurer_lines_its_figures_up_too :: proc(t: ^testing.T) {
 
 	loose := prefix_width(&te, "111", 32)
 	tight := prefix_width(&te, "111", 32, tabular = true)
-	testing.expect(t, loose != tight, "the fallback asks for the figures it was given")
+	testing.expect(t, loose != tight, "the measure asks for the figures it was given")
 	testing.expect_value(t, tight, prefix_width(&te, "000", 32, tabular = true))
 
-	// …and the field reaches it: a decomposed "é" (e + U+0301) is composed
-	// by GSUB, which is the case input_caret_x's own comment names as
-	// leaving the clusters no longer 1:1.
 	end_of :: proc(ui: ^Ui(Figs_Msg), v: ^Text, tabular: bool) -> f32 {
 		set_viewport(&ui.tree, {400, 120})
 		begin_view(ui)

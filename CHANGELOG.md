@@ -66,6 +66,12 @@ version may break the API; every break is listed here.
   several characters (a heart, a flag, a skin tone), a ligature or a composed
   accent. Where a line starts was counted from its glyphs, and those draw
   fewer than they have characters.
+- In a font that joins letters such as "fi" into one glyph, an editor's and
+  read-only text's caret had no place between them: one press of Left or
+  Right moved nothing on screen, a click could not reach it, and a selection
+  ending there drew wrong. The joined letters now share the glyph's width.
+- A `text_input` whose text held such a pair placed its caret without the
+  kerning, up to 3 px from where the next character went.
 - Hindi, Bengali, Tamil and the other Indic scripts (runa 1.6.0): in an
   editor and read-only text, clicks, the caret and line breaks went to the
   wrong letters after the first joined pair, and a vowel sign drawn on the

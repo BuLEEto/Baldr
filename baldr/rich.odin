@@ -79,6 +79,7 @@ rich_layout :: proc(t: ^Tree, text: string, runs: []Run, base: Rich_Style, wrap_
 	levels := rich_levels(text) // nil unless something runs right to left
 	te := t.text
 	engine := te != nil && te.ok
+	heads := make([]bool, n + 1, context.temp_allocator) // the bytes a glyph cluster starts at
 	x: f32
 	start := 0
 	line_h, ascent: f32
@@ -106,10 +107,13 @@ rich_layout :: proc(t: ^Tree, text: string, runs: []Run, base: Rich_Style, wrap_
 				piece := text[p:q]
 				lines := text_lines(te, piece, st.size, 0, .Semibold if st.bold else .Regular, st.mono, 0, st.italic, family = st.family)
 				adv := make([]f32, len(piece) + 1, context.temp_allocator)
+				heads[p] = true
 				for line in lines {
 					for g in line.glyphs {
 						c := int(g.cluster)
-						if c >= 0 && c <= len(piece) do adv[c] += g.x_advance
+						if c < 0 || c > len(piece) do continue
+						adv[c] += g.x_advance
+						heads[p + c] = true
 					}
 				}
 				for b in 0 ..< len(piece) {
@@ -186,11 +190,23 @@ rich_layout :: proc(t: ^Tree, text: string, runs: []Run, base: Rich_Style, wrap_
 		// block holds one — markdown splits on newlines — but a table cell
 		// does, because `<br>` is the only line break GFM gives a cell.
 		if nl := strings.index_byte(text[ls:le], '\n'); nl >= 0 do le = ls + nl + 1
-		append(&lines, Rich_Line{start = ls, end = le, width = out.cum[trim_end(text, le)] - out.cum[ls]})
+		append(&lines, Rich_Line{start = ls, end = le})
 		ls = le
 	}
 	if len(lines) == 0 do append(&lines, Rich_Line{})
-	for &l, li in lines do l.y = f32(li) * line_h
+	// Only now the places inside a ligature: the fill above must not cut a
+	// line where half of one fits.
+	if engine do for a := 0; a < n; {
+		z := a + 1
+		for z < n && !heads[z] do z += 1
+		x0, x1 := out.cum[a], out.cum[z]
+		for p, k in cluster_parts(text[a:z]) do if a + k < z do out.cum[a + k] = x0 + (x1 - x0) * p
+		a = z
+	}
+	for &l, li in lines {
+		l.y = f32(li) * line_h
+		l.width = out.cum[trim_end(text, l.end)] - out.cum[l.start]
+	}
 	out.height = f32(len(lines)) * line_h
 	// segments per line, split where the direction changes and set out in
 	// visual order when the text holds anything right to left

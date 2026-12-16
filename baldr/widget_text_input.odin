@@ -479,53 +479,16 @@ input_line_height :: proc(t: ^Tree, size: f32, family: Family_Id = 0) -> f32 {
 }
 
 // input_caret_x is the x of the caret at display offset `db`, relative to
-// the start of the (unscrolled) text: the pen position before the first glyph
-// of that cluster, or the full width at the end — read off the same laid-out
-// line render_text draws, so the caret sits exactly between the glyphs.
-//
-// A line with a glyph for every codepoint is read off its glyphs. One with a
-// ligature has stops inside a glyph ("f|i"), so there the prefix is measured
-// instead, through the same engine and shape cache; that can differ from the
-// drawn pen only by a kerning pair across the caret.
+// the start of the (unscrolled) text. It is read off the same laid-out line
+// render_text draws, so the caret sits exactly between the glyphs: a prefix
+// measured on its own would lose the kerning across the caret.
 @(private)
 input_caret_x :: proc(t: ^Tree, s: ^Text_Input_State, db: int) -> f32 {
 	off := clamp(db, 0, len(s.display))
-	te := t.text
-	if te == nil || !te.ok {
+	if te := t.text; te == nil || !te.ok {
 		return f32(utf8.rune_count_in_string(s.display[:off])) * s.size * 0.5
 	}
-	lines := text_lines(te, s.display, s.size, 0, s.weight, family = s.family, tabular = s.tabular)
-	if len(lines) == 0 do return 0
-	glyphs := lines[0].glyphs
-	if line_has_rtl(glyphs) do return line_caret_x(glyphs, off)
-	if line_clusters_valid(s.display, glyphs) {
-		pen: f32
-		for g in glyphs {
-			if int(g.cluster) >= off do return pen
-			pen += g.x_advance
-		}
-		return pen
-	}
-	if off == len(s.display) {
-		w: f32
-		for g in glyphs do w += g.x_advance
-		return w
-	}
-	return prefix_width(te, s.display[:off], s.size, weight = s.weight, family = s.family, tabular = s.tabular)
-}
-
-// line_clusters_valid says whether a line's glyph clusters can be read as
-// byte offsets: one glyph per codepoint and never going backwards.
-@(private)
-line_clusters_valid :: proc(s: string, glyphs: []runa.Paragraph_Glyph) -> bool {
-	if len(glyphs) != utf8.rune_count_in_string(s) do return false
-	prev := -1
-	for g in glyphs {
-		c := int(g.cluster)
-		if c < prev || c >= len(s) do return false
-		prev = c
-	}
-	return true
+	return line_caret_x(s.display, input_glyphs(t, s), off)
 }
 
 // prefix_width lays out `prefix` on its own (through the engine's shape
@@ -559,7 +522,7 @@ input_hit :: proc(t: ^Tree, s: ^Text_Input_State, x: f32) -> int {
 		// the caret moves both ways along a line that mixes directions: the nearest boundary, not a search
 		best, best_d := 0, max(f32)
 		for b in bounds {
-			if d := abs(line_caret_x(glyphs, b) - x); d < best_d do best, best_d = b, d
+			if d := abs(line_caret_x(s.display, glyphs, b) - x); d < best_d do best, best_d = b, d
 		}
 		return best
 	}
@@ -680,7 +643,7 @@ paint_text_input :: proc(t: ^Tree, n: Node, d: ^Node_Data, l: ^Layer) {
 		if d.style.bg.a > 0 do band, text = selection_pair(th, d.style.bg, lk.ink)
 		if bidi {
 			rects := make([dynamic]Rect, context.temp_allocator)
-			for r in line_ranges(glyphs, min(dc, da), max(dc, da)) do append(&rects, Rect{x0 + r[0], text_y, r[1] - r[0], lh})
+			for r in line_ranges(s.display, glyphs, min(dc, da), max(dc, da)) do append(&rects, Rect{x0 + r[0], text_y, r[1] - r[0], lh})
 			selection_overpaint(t, l, from, len(l.cmds), rects[:], band, text)
 		} else {
 			xa := input_caret_x(t, s, min(dc, da))

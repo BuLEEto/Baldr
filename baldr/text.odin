@@ -23,6 +23,7 @@ import "base:runtime"
 import "core:math"
 import "core:slice"
 import "core:strings"
+import "core:unicode"
 import "core:unicode/utf8"
 import runa "baldr:third_party/runa"
 
@@ -618,53 +619,111 @@ line_has_rtl :: proc(glyphs: []runa.Paragraph_Glyph) -> bool {
 	return false
 }
 
-// line_caret_x is the x of the caret before byte `off`: at the near edge of
-// the character there, or past the far edge of the one before it when `off`
-// starts none (the end of the line, or inside a cluster).
+// cluster_parts is how far across a cluster's glyphs each byte of its text is,
+// 0 to 1: the characters a ligature joins share its width evenly, so a caret
+// has a place between them. A byte inside a character is at that character's
+// end. nil for a cluster of one character. In the frame's temp memory.
 @(private)
-line_caret_x :: proc(glyphs: []runa.Paragraph_Glyph, off: int) -> f32 {
-	at_x, at_found := f32(0), false
-	before_c, before_x := -1, f32(0)
-	pen: f32
+cluster_parts :: proc(cluster: string) -> []f32 {
+	if _, w := utf8.decode_rune_in_string(cluster); w >= len(cluster) do return nil
+	seen := 0
+	it := runa.grapheme_iter_make(cluster)
+	for {
+		lo, _, ok := runa.grapheme_iter_next(&it)
+		if !ok do break
+		if draws_ink(cluster[lo:]) do seen += 1
+	}
+	if seen < 2 do return nil
+	out := make([]f32, len(cluster) + 1, context.temp_allocator)
+	n := 0
+	it = runa.grapheme_iter_make(cluster)
+	for {
+		lo, hi, ok := runa.grapheme_iter_next(&it)
+		if !ok do break
+		if draws_ink(cluster[lo:]) do n += 1
+		for b in lo + 1 ..= hi do out[b] = f32(n) / f32(seen)
+	}
+	return out
+}
+
+// draws_ink is false for a first character nothing is drawn for: a space, a
+// control, a soft hyphen, a joiner or a direction mark. With no glyph of its
+// own it falls in the cluster before it without being part of a ligature.
+@(private)
+draws_ink :: proc(s: string) -> bool {
+	r, _ := utf8.decode_rune_in_string(s)
+	switch r {
+	case 0xAD, 0x34F, 0x61C, 0x200B ..= 0x200F, 0x202A ..= 0x202E, 0x2060 ..= 0x206F, 0xFE00 ..= 0xFE0F, 0xFEFF: return false
+	}
+	return !is_control_at(s, 0) && !unicode.is_space(r)
+}
+
+// line_cluster is the cluster of a line that byte `off` falls in (-1: before
+// them all) and how far across it `off` is, 0 to 1. `text` is the laid-out
+// text up to the line's end.
+@(private)
+line_cluster :: proc(text: string, glyphs: []runa.Paragraph_Glyph, off: int) -> (at: int, part: f32) {
+	at = -1
+	end := len(text)
 	for g in glyphs {
 		c := int(g.cluster)
-		rtl := g.level % 2 == 1
-		if c == off && !at_found {
-			// a cluster's glyphs are adjacent; its near edge is where they start (LTR) or end (RTL)
-			at_x, at_found = pen + (g.x_advance if rtl else 0), true
-		} else if c == off && rtl {
-			at_x = pen + g.x_advance
-		}
-		if c < off && c >= before_c {
-			if c > before_c do before_x = pen if rtl else pen + g.x_advance
-			else if rtl do before_x = min(before_x, pen)
-			else do before_x = max(before_x, pen + g.x_advance)
-			before_c = c
+		if c <= off { at = max(at, c) } else { end = min(end, c) }
+	}
+	if at < 0 || off == at do return at, 0
+	if parts := cluster_parts(text[at:end]); off < end && parts != nil do return at, parts[off - at]
+	return at, 1
+}
+
+// line_caret_x is the x of the caret before byte `off`: at the near edge of
+// the character there, part of the way across a ligature, or past the far
+// edge of the character before it when `off` starts none. `text` is as
+// line_cluster's.
+@(private)
+line_caret_x :: proc(text: string, glyphs: []runa.Paragraph_Glyph, off: int) -> f32 {
+	at, part := line_cluster(text, glyphs, off)
+	if at < 0 do return 0
+	x0, x1 := max(f32), min(f32)
+	rtl := false
+	pen: f32
+	for g in glyphs {
+		if int(g.cluster) == at {
+			x0, x1 = min(x0, pen), max(x1, pen + g.x_advance)
+			rtl = g.level % 2 == 1
 		}
 		pen += g.x_advance
 	}
-	if at_found do return at_x
-	if before_c >= 0 do return before_x
-	return 0
+	return x1 - (x1 - x0) * part if rtl else x0 + (x1 - x0) * part
 }
 
 // line_ranges is where bytes [a, z) of a line are drawn, as x ranges left to
-// right, adjacent glyphs merged; several where directions mix. In the frame's
-// temp memory.
+// right, adjacent glyphs merged; several where directions mix. `text` is as
+// line_cluster's. In the frame's temp memory.
 @(private)
-line_ranges :: proc(glyphs: []runa.Paragraph_Glyph, a, z: int) -> [][2]f32 {
+line_ranges :: proc(text: string, glyphs: []runa.Paragraph_Glyph, a, z: int) -> [][2]f32 {
 	out := make([dynamic][2]f32, context.temp_allocator)
+	if z <= a do return out[:]
+	first, skip := line_cluster(text, glyphs, a)
+	last, stop := line_cluster(text, glyphs, z)
 	pen: f32
-	for g in glyphs {
-		c := int(g.cluster)
-		if c >= a && c < z {
-			if n := len(out); n > 0 && abs(out[n - 1][1] - pen) < 0.01 {
-				out[n - 1][1] = pen + g.x_advance
-			} else {
-				append(&out, [2]f32{pen, pen + g.x_advance})
-			}
+	for i := 0; i < len(glyphs); { // a cluster's glyphs are adjacent
+		c, x0 := int(glyphs[i].cluster), pen
+		rtl := glyphs[i].level % 2 == 1
+		for i < len(glyphs) && int(glyphs[i].cluster) == c {
+			pen += glyphs[i].x_advance
+			i += 1
 		}
-		pen += g.x_advance
+		if c < first || c > last do continue
+		from := skip if c == first else 0
+		to := stop if c == last else 1
+		if to <= from do continue
+		w := pen - x0
+		r := [2]f32{x0 + w * from, x0 + w * to}
+		if rtl do r = {pen - w * to, pen - w * from}
+		if n := len(out); n > 0 && abs(out[n - 1][1] - r[0]) < 0.01 {
+			out[n - 1][1] = r[1]
+		} else {
+			append(&out, r)
+		}
 	}
 	return out[:]
 }

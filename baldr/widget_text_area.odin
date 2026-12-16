@@ -1628,7 +1628,7 @@ span_bidi :: proc(t: ^Tree, s: ^Text_Area_State, b: int, sp: Line_Span) -> (out:
 @(private)
 span_ranges :: proc(t: ^Tree, s: ^Text_Area_State, b: int, sp: Line_Span, a, z: int) -> [][2]f32 {
 	if bd := span_bidi(t, s, b, sp); bd.on {
-		return rich_spans(bd.lay, bd.li, a, z) if bd.lay != nil else line_ranges(bd.glyphs, a, z)
+		return rich_spans(bd.lay, bd.li, a, z) if bd.lay != nil else line_ranges(area_text(t, s, b)[:sp.end], bd.glyphs, a, z)
 	}
 	out := make([][2]f32, 1, context.temp_allocator)
 	out[0] = {span_x_disp(t, s, b, sp, a), span_x_disp(t, s, b, sp, z)}
@@ -1639,7 +1639,7 @@ span_ranges :: proc(t: ^Tree, s: ^Text_Area_State, b: int, sp: Line_Span, a, z: 
 span_x_disp :: proc(t: ^Tree, s: ^Text_Area_State, b: int, sp: Line_Span, off: int) -> f32 {
 	o := clamp(off, sp.start, sp.end)
 	if bd := span_bidi(t, s, b, sp); bd.on {
-		return rich_x(bd.lay, bd.li, o) if bd.lay != nil else line_caret_x(bd.glyphs, o)
+		return rich_x(bd.lay, bd.li, o) if bd.lay != nil else line_caret_x(area_text(t, s, b)[:sp.end], bd.glyphs, o)
 	}
 	if o == sp.start do return 0
 	if s.rich && s.doc != nil {
@@ -1686,14 +1686,20 @@ area_cum :: proc(t: ^Tree, s: ^Text_Area_State, b: int) -> []f32 {
 			x += g.x_advance
 		}
 	}
-	// a byte inside a cluster takes the x of the next one on its line; those
-	// after a line's last glyph take the line's width
+	// a byte inside a cluster takes its share of the cluster's width, else the
+	// x of the next one on its line, or the line's width after its last
 	starts := line_starts(lines, len(str))
 	s.cum[len(str)] = lines[len(lines) - 1].width
 	for l, li in lines {
-		run := l.width
-		for i := starts[li + 1] - 1; i >= starts[li]; i -= 1 {
-			if s.cum[i] < 0 { s.cum[i] = run } else { run = s.cum[i] }
+		run, end := l.width, starts[li + 1]
+		for i := end - 1; i >= starts[li]; i -= 1 {
+			if s.cum[i] < 0 {
+				s.cum[i] = run
+				continue
+			}
+			x := s.cum[i]
+			for p, k in cluster_parts(str[i:end]) do if i + k < end do s.cum[i + k] = x + (run - x) * p
+			run, end = x, i
 		}
 	}
 	s.cum_block, s.cum_stamp, s.cum_key, s.cum_len, s.cum_valid = b, stamp, key, len(str), true
