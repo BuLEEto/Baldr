@@ -9,6 +9,73 @@ must be flagged in a `### Breaking changes` section per release.
 Source-compatible additions (new procs, new defaulted parameters,
 new optional features) live under `### Added` / `### Changed`.
 
+## Unreleased
+
+## 1.6.0 — 2026-12-16
+
+### Added
+
+- **Retry-safe atlas dirty snapshots.** `atlas_dirty_snapshot` returns pending
+  page rectangles and write generations without clearing them. `atlas_dirty_ack`
+  conditionally clears the entries submitted by a renderer, preserving writes
+  made after the snapshot even when the dirty rectangle is unchanged. Snapshot
+  metadata uses the caller's allocator; pixel storage stays atlas-owned. The
+  existing `atlas_flush_dirty` API and behavior are unchanged. (#2)
+- **`parse.Affine`** (2×3 transform in Affine2x3 order) with
+  `AFFINE_IDENTITY`, `affine_multiply`, `affine_apply` and `affine_invert`,
+  and the `transformed` / `glyph_transform` / `brush_transform` fields on
+  `Colr_Brush_Layer` (layers without transforms have `transformed = false`).
+  Code that builds a `Colr_Brush_Layer` with a positional literal
+  (`{gid, brush, mode}`) no longer compiles; named fields
+  (`{glyph_id = …, brush = …}`) are unaffected.
+
+### Changed
+
+- **`parse.PAINT_ROTATE*` and `parse.PAINT_SKEW*` take their spec values**
+  (24–27 and 28–31; they were 20–27, overlapping PaintScaleUniform's 20–23).
+  Comparisons against format bytes read from a font are now correct; code
+  that relied on the old numbers themselves sees the new ones.
+
+### Fixed
+
+- **Indic text: every glyph names its own text position again.** After a
+  conjunct, half form or other join in Devanagari, Bengali, Tamil and the
+  other Indic scripts, the glyphs that followed carried the wrong `cluster`
+  (in "क्ष a b" the space said byte 3, not 9), so carets, clicks and
+  selections landed letters away for the rest of the run. The Indic feature
+  loop trimmed the cluster array from its end; it now removes the joined
+  entries, as the main GSUB stage does. Drawing was unaffected.
+- **Indic clusters never run backwards.** A reordered reph or left-side
+  vowel sign kept its logical cluster, so "हि" came out as byte 3 then
+  byte 0. The reordered range now shares its lowest cluster, as in HarfBuzz.
+- **A left-side vowel sign stays with its word.** A space or Latin letter
+  before an Indic syllable was folded into that syllable, so in "कि कि" the
+  second ि was drawn in front of the space. A non-Indic character is now a
+  syllable of its own.
+- **A joiner inside a conjunct no longer drops the next letter.** With ZWJ
+  or ZWNJ in an Indic syllable the "invisible" flag slid onto a neighbouring
+  glyph: "क्‍ष" lost its ष and drew the joiner. The flags now move and
+  shrink with the glyphs.
+- **COLRv1 transform paints are applied.** PaintTransform, PaintTranslate,
+  PaintScale, PaintRotate, PaintSkew and their around-centre and variable
+  forms were walked through but their matrices ignored, so every layer drew
+  untransformed. Fonts that place gradients through transforms — Segoe UI
+  Emoji does it for nearly every face — rendered with gradients in the wrong
+  place (brown and purple faces instead of yellow). The paint walker now
+  composes the transforms: those above a PaintGlyph place its outline
+  (`Colr_Brush_Layer.glyph_transform`), those above the fill place the
+  brush (`brush_transform`), and `rasterize_colr_brush_layers` applies both.
+  Variable forms read their default values (no variations yet).
+- **Skew and uniform-scale paints no longer drop their subtree.** The
+  `PAINT_*` constants for formats 20–31 were shifted by four (rotate was
+  numbered 20, skew 24), so PaintSkew (28–31) fell through as unknown and
+  everything under it was skipped. They now follow the spec, and
+  PaintScaleUniform (20–23) is handled.
+- **COLRv1-only glyphs are colour glyphs.** `colr_is_base` (and so
+  `font_has_color_layers`) only looked at version 0 records, so a font that
+  ships its colour glyphs only in the COLRv1 BaseGlyphList — Noto Color
+  Emoji's COLRv1 build — was rasterized in monochrome.
+
 ## 1.5.3 — 2026-10-25
 
 ### Added
