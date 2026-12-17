@@ -9,6 +9,7 @@ import "core:os"
 import "core:strings"
 import "core:unicode/utf16"
 import "core:unicode/utf8"
+import parse "baldr:third_party/runa/parse"
 
 // Font_Face_Info is what one font file says about itself.
 @(private)
@@ -47,31 +48,55 @@ font_at :: proc(fd: ^os.File, off, n: int, allocator := context.temp_allocator) 
 	return buf
 }
 
-// font_face_read reads what an open font file says it is, table by table.
+// font_directory reads an open font file's table directory, 16 bytes a
+// table (a collection: face `face`'s). nil when it is not a font.
 @(private)
-font_face_read :: proc(fd: ^os.File, face := 0, allocator := context.temp_allocator) -> (out: Font_Face_Info, ok: bool) {
+font_directory :: proc(fd: ^os.File, face: int) -> []u8 {
 	head := font_at(fd, 0, 12)
-	if head == nil do return
+	if head == nil do return nil
 	base := 0
 	if sfnt_tag(head, 0) == "ttcf" { // a collection: face `face` of it
 		off := font_at(fd, 12 + 4 * face, 4)
-		if off == nil do return
+		if off == nil do return nil
 		base = int(be32(off, 0))
 		head = font_at(fd, base, 12)
-		if head == nil do return
+		if head == nil do return nil
 	}
 	switch sfnt_tag(head, 0) {
 	case "\x00\x01\x00\x00", "OTTO", "true", "typ1":
 	case:
-		return
+		return nil
 	}
 	count := int(be16(head, 4))
-	if count <= 0 || count > 512 do return
-	dir := font_at(fd, base + 12, count * 16)
+	if count <= 0 || count > 512 do return nil
+	return font_at(fd, base + 12, count * 16)
+}
+
+// font_face_cmap reads which characters a face of a font file has, and
+// nothing else of it. In the frame's temp memory.
+@(private)
+font_face_cmap :: proc(path: string, face: int) -> (c: parse.Cmap, ok: bool) {
+	fd, oerr := os.open(path)
+	if oerr != nil do return
+	defer os.close(fd)
+	dir := font_directory(fd, face)
+	for rec := 0; rec < len(dir); rec += 16 do if sfnt_tag(dir, rec) == "cmap" {
+		data := font_at(fd, int(be32(dir, rec + 8)), int(be32(dir, rec + 12)))
+		if data == nil do return
+		err: parse.Error
+		c, err = parse.parse_cmap(data, context.temp_allocator)
+		return c, err == .None
+	}
+	return
+}
+
+// font_face_read reads what an open font file says it is, table by table.
+@(private)
+font_face_read :: proc(fd: ^os.File, face := 0, allocator := context.temp_allocator) -> (out: Font_Face_Info, ok: bool) {
+	dir := font_directory(fd, face)
 	if dir == nil do return
 	name, os2, post, fvar, maxp: []u8
-	for i in 0 ..< count {
-		rec := i * 16
+	for rec := 0; rec < len(dir); rec += 16 {
 		tag := sfnt_tag(dir, rec)
 		off, size := int(be32(dir, rec + 8)), int(be32(dir, rec + 12))
 		switch tag {

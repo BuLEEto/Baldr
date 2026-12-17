@@ -92,6 +92,13 @@ version may break the API; every break is listed here.
 - Vowel signs, tone marks and accents with no composed letter were drawn one
   letter too far right, in Hindi and Thai among others, depending on the font.
 - A word too wide for its line could be cut between a letter and its accent.
+- A word in a script from the machine's own fonts could be shared between two of
+  them, so that Arabic letters did not join, and a script could change face
+  while the app ran. The font that has most of a script draws all of it now, in
+  a plain style before a bookish one: Arabic, Hebrew, Georgian and mathematics
+  may look different from before.
+- On Windows some mathematical operators, shapes and symbols were empty boxes
+  though Segoe UI Symbol has them: it came too far down the list to be tried.
 - One letter with thousands of accents took seconds to lay out.
 - Hindi, Bengali, Tamil and the other Indic scripts (runa 1.6.0): in an
   editor and read-only text, clicks, the caret and line breaks went to the

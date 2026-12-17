@@ -5,6 +5,7 @@ package baldr
 // ranking itself and say the same thing on every OS, though the font sets
 // they model are macOS's.
 
+@(require) import "core:fmt"
 @(require) import "core:strings"
 @(require) import "core:testing"
 
@@ -126,6 +127,62 @@ one_family_cannot_fill_the_candidate_list :: proc(t: ^testing.T) {
 		if file.glyphs >= 25_000 do found += 1
 	}
 	testing.expectf(t, found >= 2, "both text faces must be tried within the first %d, found %d", FALLBACK_TRIES, found)
+}
+
+// rank_files makes an index of files that claim `bit`, which need not be what
+// they say.
+@(private = "file")
+Rank_File :: struct { family, path: string, glyphs: int }
+
+@(private = "file")
+rank_files :: proc(te: ^Text_Engine, bit: u8, files: []Rank_File) {
+	te.font_index.allocator = context.allocator
+	te.font_index.families = make(map[string][dynamic]Font_Face_File)
+	for f in files {
+		faces := make([dynamic]Font_Face_File)
+		append(&faces, Font_Face_File{path = f.path, glyphs = f.glyphs, weight = 400, ranges = claims(bit)})
+		te.font_index.families[f.family] = faces
+	}
+	te.font_index.built = true
+}
+
+@(private = "file")
+rank_files_destroy :: proc(te: ^Text_Engine) {
+	fallback_destroy(te)
+	for _, faces in te.font_index.families do delete(faces)
+	delete(te.font_index.families)
+	free_all(context.temp_allocator)
+}
+
+@(private = "file") BOX_DRAWING :: u8(43)
+@(private = "file") FEW_BOXES :: #directory + "/../assets/fonts/InterVariable.ttf"
+@(private = "file") ALL_BOXES :: #directory + "/../assets/fonts/JetBrainsMono-Variable.ttf"
+
+// Of two faces that claim a block, the one that has it comes first, however
+// many glyphs the other has elsewhere.
+@(test)
+the_face_that_has_the_block_comes_first :: proc(t: ^testing.T) {
+	te := rank_engine()
+	defer rank_files_destroy(&te)
+	rank_files(&te, BOX_DRAWING, {{"Large", FEW_BOXES, 60_000}, {"Whole", ALL_BOXES, 1_000}, {"Unread", "no such file.ttf", 90_000}})
+	list := fallback_ranked(&te, BOX_DRAWING)
+	if !testing.expect_value(t, len(list), 3) do return
+	testing.expectf(t, list[0].path == ALL_BOXES, "first is %q", list[0].path)
+	testing.expectf(t, list[2].path == "no such file.ttf", "last is %q, not the one that cannot be read", list[2].path)
+}
+
+// A symbols face is small and claims little: it is found behind more large
+// faces than are ever tried.
+@(test)
+a_small_face_is_found_behind_many_large_ones :: proc(t: ^testing.T) {
+	te := rank_engine()
+	defer rank_files_destroy(&te)
+	files := make([dynamic]Rank_File, context.temp_allocator)
+	for i in 0 ..< 3 * FALLBACK_TRIES do append(&files, Rank_File{fmt.tprintf("Large %d", i), FEW_BOXES, 60_000})
+	append(&files, Rank_File{"Symbols", ALL_BOXES, 300})
+	rank_files(&te, BOX_DRAWING, files[:])
+	list := fallback_ranked(&te, BOX_DRAWING)
+	testing.expectf(t, len(list) > 0 && list[0].path == ALL_BOXES, "the face with the block is first of %d", len(list))
 }
 
 }

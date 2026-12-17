@@ -150,4 +150,64 @@ cjk_text_is_drawn_with_ink :: proc(t: ^testing.T) {
 	}
 }
 
+// A word is drawn in one face: shared between two, its letters do not join and
+// its marks are set on nothing. The middle mark is one many faces lack.
+@(test)
+a_word_is_drawn_in_one_face :: proc(t: ^testing.T) {
+	te: Text_Engine
+	if !text_engine_init(&te) do testing.fail_now(t, "text_engine_init")
+	defer text_engine_destroy(&te)
+	for s in ([]string{"ب\u06E1ب", "مَرْحَبًا \u06DEب", "שָׁל\u05A4וֹם", "नमस्ते\u0951", "ที่\u0E4E"}) {
+		bit, _ := unicode_range_bit(first_rune(s))
+		one := false // a face on this machine has it all
+		for &c in fallback_ranked(&te, bit) {
+			f := fallback_face(&te, &c)
+			if f == nil do continue
+			has := true
+			for r in s do has &= r == ' ' || runa.font_lookup_glyph(f, r) != 0
+			one |= has
+		}
+		if !one {
+			log.infof("%s: no face here has all of it: skipped", s)
+			continue
+		}
+		face: ^runa.Font
+		for g in text_lines(&te, s, 20, 0)[0].glyphs {
+			if s[g.cluster] == ' ' do continue
+			if face == nil do face = g.font
+			testing.expectf(t, g.font == face, "%s: byte %d is drawn in another face", s, g.cluster)
+		}
+	}
+	free_all(context.temp_allocator)
+}
+
+@(private = "file")
+first_rune :: proc(s: string) -> (r: rune) {
+	for c in s do return c
+	return
+}
+
+// The face a script is drawn in does not depend on what was drawn before it.
+@(test)
+a_script_keeps_its_face :: proc(t: ^testing.T) {
+	face_of :: proc(te: ^Text_Engine, s: string) -> string {
+		f := text_lines(te, s, 14, 0)[0].glyphs[0].font
+		for k, v in te.fallback.loaded do if v == f do return strings.clone(k, context.temp_allocator)
+		return ""
+	}
+	WARM := []string{"\u06E1", "\u08A0", "ﷺ", "\u0951", "\u1CD0", "\u05A4", "\u0E4E", "\u2E2E"}
+	for s in ([]string{"ب", "क", "ש", "ท", "ბ"}) {
+		faces: [2]string
+		for warm, i in ([]bool{false, true}) {
+			te: Text_Engine
+			if !text_engine_init(&te) do testing.fail_now(t, "text_engine_init")
+			defer text_engine_destroy(&te)
+			if warm do for w in WARM do text_lines(&te, w, 14, 0)
+			faces[i] = face_of(&te, s)
+		}
+		testing.expectf(t, faces[0] == faces[1], "%s is drawn in %q, and in %q after other text", s, faces[0], faces[1])
+	}
+	free_all(context.temp_allocator)
+}
+
 } // when ODIN_TEST
