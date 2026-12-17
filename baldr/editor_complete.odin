@@ -437,7 +437,7 @@ complete_build :: proc(ui: ^Ui($Msg), area: Node, s: ^Text_Area_State, loc: runt
 	t.editor_ctl_of[pop] = area // a press anywhere on it keeps the keys in the editor
 	// at the caret's line, under it, backed up to the start of what is being
 	// replaced where the cells are all one width (a code editor's mono face)
-	line, _, x := caret_line(t, s, s.caret)
+	line, _, x := caret_here(t, s)
 	scroll := scroll_offset(t, area)
 	inner := input_inner(d)
 	back := f32(max(s.caret.off - c.from.off, 0)) * s.code.adv if s.code.on else 0

@@ -111,6 +111,7 @@ Text_Area_State :: struct {
 	follow_caret: bool,
 	caret_built, anchor_built: Pos, // where they were when the view last ran
 	goal_x:      f32,  // x kept while moving up/down (-1 = take the caret's)
+	line_end:    Maybe(Pos), // the caret, when there, is at the end of the wrapped line above and not the start of the next (caret_place)
 	size:        f32,
 	wrap_w:      f32,  // inner width the lines were measured for
 	line_h:      f32,
@@ -1118,7 +1119,7 @@ area_reveal_to :: proc(t: ^Tree, s: ^Text_Area_State, st: ^Scroll_State, p: Pos,
 	was := st.offset
 	for _ in 0 ..< REVEAL_PASSES {
 		area_measure_block(t, s, p.block) // where it lands is never a guess
-		line, _, cx := caret_line(t, s, p)
+		line, _, cx := caret_line(t, s, p, at_end = p == s.caret && caret_ends_line(s))
 		lh := area_line_h(t, s, p.block)
 		cy := block_text_top(t, s, p.block) + f32(line) * lh
 		cx += block_indent(t, s, p.block)
@@ -1642,16 +1643,36 @@ span_x_disp :: proc(t: ^Tree, s: ^Text_Area_State, b: int, sp: Line_Span, off: i
 		return rich_x(bd.lay, bd.li, o) if bd.lay != nil else line_caret_x(area_text(t, s, b)[:sp.end], bd.glyphs, o)
 	}
 	if o == sp.start do return 0
+	str := area_text(t, s, b)
 	if s.rich && s.doc != nil {
 		lay := area_rich(t, s, b)
-		return lay.cum[clamp(o, 0, len(lay.cum) - 1)] - lay.cum[clamp(sp.start, 0, len(lay.cum) - 1)]
+		x := lay.cum[clamp(o, 0, len(lay.cum) - 1)] - lay.cum[clamp(sp.start, 0, len(lay.cum) - 1)]
+		if n := hanging_spaces(str, sp, o); n > 0 && s.wrap_w > 0 {
+			x = min(x, max(s.wrap_w - block_indent(t, s, b), span_x_disp(t, s, b, sp, o - n)))
+		}
+		return x
 	}
-	str := area_text(t, s, b)
 	te := t.text
 	if te == nil || !te.ok do return f32(utf8.rune_count_in_string(str[sp.start:o])) * s.size * 0.5
+	if n := hanging_spaces(str, sp, o); n > 0 && s.wrap_w > 0 {
+		x := span_x_disp(t, s, b, sp, o - n)
+		return min(x + f32(n) * prefix_width(te, " ", s.size, s.mono, family = s.family), max(s.wrap_w, x))
+	}
 	if o == sp.end do return sp.width
 	if cum := area_cum(t, s, b); cum != nil do return cum[o] - cum[sp.start]
 	return prefix_width(te, str[sp.start:o], s.size, s.mono, s.tab, no_liga = area_no_liga(s), family = s.family)
+}
+
+// hanging_spaces is how many spaces stand right before `o` when nothing but
+// spaces follows it on the line. Those never wrap: they hang past the edge,
+// where a layout may give them no width, and the caret steps over them only
+// as far as the edge.
+@(private)
+hanging_spaces :: proc(str: string, sp: Line_Span, o: int) -> (n: int) {
+	if o <= sp.start || o > len(str) || str[o - 1] != ' ' do return 0
+	for i in o ..< min(sp.end, len(str)) do if str[i] != ' ' do return 0
+	for o - n > sp.start && str[o - n - 1] == ' ' do n += 1
+	return
 }
 
 // area_cum is where each byte of block `b` sits along its own wrapped
@@ -1712,10 +1733,20 @@ area_no_liga :: proc(s: ^Text_Area_State) -> bool {
 	return s.code.on && !s.code.ligatures
 }
 
-// span_hit is the source byte of the grapheme boundary nearest to `x`.
+// span_hit is the source byte of the grapheme boundary nearest to `x`, and
+// whether that is the end of a line that wraps (caret_place).
 @(private)
-span_hit :: proc(t: ^Tree, s: ^Text_Area_State, b: int, sp: Line_Span, x: f32) -> int {
-	return to_src(t, s, b, span_hit_disp(t, s, b, sp, x))
+span_hit :: proc(t: ^Tree, s: ^Text_Area_State, b: int, sp: Line_Span, x: f32) -> (off: int, at_end: bool) #optional_ok {
+	disp := span_hit_disp(t, s, b, sp, x)
+	return to_src(t, s, b, disp), disp == sp.end && disp < len(area_text(t, s, b))
+}
+
+// span_last is the last caret stop on a line: its end, or before the space it
+// wraps at, so that typing there goes on from the word before it.
+@(private)
+span_last :: proc(str: string, sp: Line_Span) -> int {
+	if sp.end > sp.start && sp.end < len(str) && str[sp.end - 1] == ' ' do return sp.end - 1
+	return sp.end
 }
 
 @(private)
@@ -1734,6 +1765,7 @@ span_hit_disp :: proc(t: ^Tree, s: ^Text_Area_State, b: int, sp: Line_Span, x: f
 			append(&bounds, sp.start + hi)
 		}
 	}
+	for last := span_last(str, sp); len(bounds) > 1 && bounds[len(bounds) - 1] > last; do pop(&bounds)
 	if bd := span_bidi(t, s, b, sp); bd.on {
 		// the caret moves both ways along a line that mixes directions: the nearest boundary, not a search
 		best, best_d := bounds[0], max(f32)
@@ -1755,9 +1787,30 @@ span_hit_disp :: proc(t: ^Tree, s: ^Text_Area_State, b: int, sp: Line_Span, x: f
 	return bounds[lo]
 }
 
-// caret_line finds the wrapped line of `p` in its block: index, span, x.
+// caret_here is caret_line for the caret.
 @(private)
-caret_line :: proc(t: ^Tree, s: ^Text_Area_State, p: Pos) -> (line: int, sp: Line_Span, x: f32) {
+caret_here :: proc(t: ^Tree, s: ^Text_Area_State) -> (line: int, sp: Line_Span, x: f32) {
+	return caret_line(t, s, s.caret, at_end = caret_ends_line(s))
+}
+
+// caret_place records which of the two lines the caret is on where a line
+// wraps without a space: the end of one is the same byte as the start of the
+// next. Call it after setting the caret; it holds until the caret moves.
+@(private)
+caret_place :: proc(s: ^Text_Area_State, at_end: bool) {
+	s.line_end = s.caret if at_end else nil
+}
+
+@(private)
+caret_ends_line :: proc(s: ^Text_Area_State) -> bool {
+	p, on := s.line_end.?
+	return on && p == s.caret
+}
+
+// caret_line finds the wrapped line of `p` in its block: index, span, x. Where
+// a line wraps, `p` is the start of the next one unless `at_end`.
+@(private)
+caret_line :: proc(t: ^Tree, s: ^Text_Area_State, p: Pos, at_end := false) -> (line: int, sp: Line_Span, x: f32) {
 	str := area_text(t, s, p.block)
 	spans := block_spans(t, s, p.block)
 	off := to_disp(t, s, p.block, p.off)
@@ -1765,8 +1818,7 @@ caret_line :: proc(t: ^Tree, s: ^Text_Area_State, p: Pos) -> (line: int, sp: Lin
 		off += s.pre_lo if s.pre_lo >= 0 && s.pre_lo <= len(s.pre) else len(s.pre)
 	}
 	for span, i in spans {
-		// an offset at a wrap boundary belongs to the line it ends (except at the very start)
-		if off < span.end || i == len(spans) - 1 || (off == span.end && off == len(str)) {
+		if off < span.end || i == len(spans) - 1 || (off == span.end && (at_end || off == len(str))) {
 			return i, span, span_x_disp(t, s, p.block, span, off)
 		}
 	}
@@ -2386,7 +2438,7 @@ paint_text_area :: proc(t: ^Tree, n: Node, d: ^Node_Data, l: ^Layer) {
 		}
 	}
 	if focused && !disabled && s.doc != nil {
-		line, _, cx := caret_line(t, s, s.caret)
+		line, _, cx := caret_here(t, s)
 		clh := area_line_h(t, s, s.caret.block)
 		cy := inner.y - off + block_text_top(t, s, s.caret.block) + f32(line) * clh
 		cx += block_indent(t, s, s.caret.block)
@@ -2683,8 +2735,9 @@ area_touch :: proc(t: ^Tree, n: Node, s: ^Text_Area_State) {
 }
 
 @(private)
-area_move :: proc(t: ^Tree, n: Node, s: ^Text_Area_State, to: Pos, extend: bool, keep_goal := false) {
+area_move :: proc(t: ^Tree, n: Node, s: ^Text_Area_State, to: Pos, extend: bool, keep_goal := false, at_end := false) {
 	s.caret = pos_clamp(s.doc, to)
+	caret_place(s, at_end)
 	if !extend do s.anchor = s.caret
 	if !keep_goal do s.goal_x = -1
 	area_touch(t, n, s)
@@ -2739,7 +2792,7 @@ area_changed :: proc(ui: ^Ui($Msg), n: Node, s: ^Text_Area_State) {
 // keeping the goal x across lines and blocks.
 @(private)
 area_vertical :: proc(t: ^Tree, n: Node, s: ^Text_Area_State, lines: int, extend: bool) {
-	line, _, x := caret_line(t, s, s.caret)
+	line, _, x := caret_here(t, s)
 	if s.goal_x < 0 do s.goal_x = x
 	b := s.caret.block
 	target := line + lines
@@ -2763,8 +2816,8 @@ area_vertical :: proc(t: ^Tree, n: Node, s: ^Text_Area_State, lines: int, extend
 			b += 1
 			continue
 		}
-		off := span_hit(t, s, b, spans[target], s.goal_x - block_indent(t, s, b) + block_indent(t, s, s.caret.block))
-		area_move(t, n, s, {b, off}, extend, keep_goal = true)
+		off, at_end := span_hit(t, s, b, spans[target], s.goal_x - block_indent(t, s, b) + block_indent(t, s, s.caret.block))
+		area_move(t, n, s, {b, off}, extend, keep_goal = true, at_end = at_end)
 		return
 	}
 }
@@ -2834,15 +2887,17 @@ text_area_key :: proc(ui: ^Ui($Msg), key: Key, mods: Mods) -> bool {
 		} else {
 			// a line's span is in display bytes: mapped back to the document,
 			// which differs where a line is cut at its limit or rendered
-			_, sp, _ := caret_line(t, s, s.caret)
+			_, sp, _ := caret_here(t, s)
 			area_move(t, n, s, {s.caret.block, to_src(t, s, s.caret.block, sp.start)}, shift)
 		}
 	case .End:
 		if ctrl {
 			area_move(t, n, s, document_end(doc), shift)
 		} else {
-			_, sp, _ := caret_line(t, s, s.caret)
-			area_move(t, n, s, {s.caret.block, to_src(t, s, s.caret.block, sp.end)}, shift)
+			_, sp, _ := caret_here(t, s)
+			line := area_text(t, s, s.caret.block)
+			last := span_last(line, sp)
+			area_move(t, n, s, {s.caret.block, to_src(t, s, s.caret.block, last)}, shift, at_end = last == sp.end && last < len(line))
 		}
 	case .Enter:
 		// Which Enter sends is the app's to say: Ctrl+Enter by default, plain
@@ -2961,7 +3016,7 @@ area_copy :: proc(t: ^Tree, s: ^Text_Area_State) -> bool {
 area_caret_rect :: proc(t: ^Tree, n: Node, d: ^Node_Data, s: ^Text_Area_State) -> Rect {
 	inner := input_inner(d)
 	scroll := scroll_offset(t, n)
-	line, _, x := caret_line(t, s, s.caret)
+	line, _, x := caret_here(t, s)
 	b := s.caret.block
 	lh := area_line_h(t, s, b)
 	rect := Rect{inner.x + area_text_x(s) - scroll.x + block_indent(t, s, b) + x,
@@ -3086,11 +3141,14 @@ area_word_cursor :: proc(ui: ^Ui($Msg)) -> (Cursor, bool) {
 	return .Pointer, true
 }
 
-// area_hit maps a window position to a document position.
+// area_hit maps a window position to a document position, and whether that is
+// the end of a line that wraps (caret_place).
 @(private)
-area_hit :: proc(t: ^Tree, n: Node, d: ^Node_Data, s: ^Text_Area_State, pos: [2]f32) -> Pos {
+area_hit :: proc(t: ^Tree, n: Node, d: ^Node_Data, s: ^Text_Area_State, pos: [2]f32) -> (p: Pos, at_end: bool) #optional_ok {
 	b, sp, x := area_hit_line(t, n, d, s, pos)
-	return {b, span_hit(t, s, b, sp, x)}
+	p.block = b
+	p.off, at_end = span_hit(t, s, b, sp, x)
+	return
 }
 
 // area_hit_line is the block and wrapped line a window position falls on,
@@ -3113,16 +3171,17 @@ area_hit_line :: proc(t: ^Tree, n: Node, d: ^Node_Data, s: ^Text_Area_State, pos
 // caret stop of one is the selection's edge), or past the end of a line the
 // selection carries on from.
 @(private)
-area_hit_selection :: proc(t: ^Tree, n: Node, d: ^Node_Data, s: ^Text_Area_State, pos: [2]f32) -> (p: Pos, inside: bool) {
+area_hit_selection :: proc(t: ^Tree, n: Node, d: ^Node_Data, s: ^Text_Area_State, pos: [2]f32) -> (p: Pos, inside, at_end: bool) {
 	b, sp, x := area_hit_line(t, n, d, s, pos)
 	disp := span_hit_disp(t, s, b, sp, x)
 	p = {b, to_src(t, s, b, disp)}
+	at_end = disp == sp.end && disp < len(area_text(t, s, b))
 	lo, hi := pos_order(s.caret, s.anchor)
 	if lo == hi do return
 	under := disp // where the character under the pointer starts
 	if disp > sp.start && span_x_disp(t, s, b, sp, disp) > x do under = max(grapheme_prev(area_text(t, s, b), disp), sp.start)
 	c := Pos{b, to_src(t, s, b, under)}
-	return p, !pos_less(c, lo) && pos_less(c, hi)
+	return p, !pos_less(c, lo) && pos_less(c, hi), at_end
 }
 
 // area_context_press: a right-click in an editor with `on_context` puts the
@@ -3138,12 +3197,12 @@ area_context_press :: proc(ui: ^Ui($Msg), pos: [2]f32) -> bool {
 	set_focus(t, n, false)
 	complete_close(ui, s)
 	s.dragging = false
-	p, inside := area_hit_selection(t, n, d, s, pos)
+	p, inside, at_end := area_hit_selection(t, n, d, s, pos)
 	if inside {
 		s.blink_start = t.now_ms // the view stays: the selection's other end may be out of it
 		mark_paint_dirty(t, n)
 	} else {
-		area_move(t, n, s, p, extend = false)
+		area_move(t, n, s, p, extend = false, at_end = at_end)
 	}
 	ui.context_pos = pos
 	return handler_send(ui, h, Editor_Context{pos = p, in_selection = inside, at = pos}, n)
@@ -3204,7 +3263,7 @@ text_area_pointer_button :: proc(ui: ^Ui($Msg), pressed: bool, pos: [2]f32) -> b
 	}
 	s.last_click_ms, s.last_click_pos = click_ms, pos
 	s.pressed_pos, s.travelled = pos, false
-	p := area_hit(t, n, d, s, pos)
+	p, at_end := area_hit(t, n, d, s, pos)
 	if s.code.on && s.code.gutter && pos.x < input_inner(d).x + s.code.gutter_w { // a click on a line number selects the line
 		s.anchor = {p.block, 0}
 		s.caret = {p.block + 1, 0} if p.block + 1 < len(s.doc.blocks) else Pos{p.block, len(s.doc.blocks[p.block].text)}
@@ -3219,6 +3278,7 @@ text_area_pointer_button :: proc(ui: ^Ui($Msg), pressed: bool, pos: [2]f32) -> b
 		} else {
 			s.caret, s.anchor = p, p
 		}
+		caret_place(s, at_end)
 		s.dragging = true
 	case 2:
 		str := block_str(s.doc, p.block)
@@ -3245,8 +3305,9 @@ text_area_pointer_move :: proc(ui: ^Ui($Msg), pos: [2]f32) -> bool {
 		}
 		if !s.travelled && abs(pos.x - s.pressed_pos.x) <= MULTI_CLICK_PX && abs(pos.y - s.pressed_pos.y) <= MULTI_CLICK_PX do return true // jitter, not a drag: the caret stays where the press put it
 		s.travelled = true
-		if p := area_hit(t, n, d, &s, pos); p != s.caret {
+		if p, at_end := area_hit(t, n, d, &s, pos); p != s.caret || at_end != caret_ends_line(&s) {
 			s.caret = p
+			caret_place(&s, at_end)
 			area_touch(t, n, &s)
 			primary_mark(t, n)
 		}

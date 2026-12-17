@@ -72,6 +72,12 @@ version may break the API; every break is listed here.
   ending there drew wrong. The joined letters now share the glyph's width.
 - A `text_input` whose text held such a pair placed its caret without the
   kerning, up to 3 px from where the next character went.
+- In every editor, End on a line that wraps put the caret at the start of the
+  next line, and so did a click past the line's end; Up and Down past a short
+  line went to the wrong line. All of them stay on their line now. Where a line
+  wraps at a space, End stops before it, so typing goes on from the word there.
+- Spaces typed at the end of a full line in a rich editor took the caret out of
+  the box.
 - A `text_area` that grows with its text could be a line too short, hiding one,
   or a line too tall: its height was a guess that was never corrected.
 - Hindi, Bengali, Tamil and the other Indic scripts (runa 1.6.0): in an

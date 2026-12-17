@@ -594,7 +594,7 @@ code_paint_under :: proc(t: ^Tree, n: Node, d: ^Node_Data, s: ^Text_Area_State, 
 	th := &t.theme
 	c := &s.code
 	if focused {
-		line, _, _ := caret_line(t, s, s.caret)
+		line, _, _ := caret_here(t, s)
 		cy := inner.y - off + block_top(t, s, s.caret.block) + f32(line) * s.line_h
 		wash := th.color.code.current_line
 		wash.a *= t.paint_opacity
@@ -858,7 +858,7 @@ code_key :: proc(ui: ^Ui($Msg), n: Node, s: ^Text_Area_State, key: Key, mods: Mo
 		if ctrl do return false
 		line := block_str(doc, s.caret.block)
 		first := leading_ws(line)
-		_, sp, _ := caret_line(t, s, s.caret)
+		_, sp, _ := caret_here(t, s)
 		to := first if s.caret.off != first && sp.start == 0 else sp.start
 		area_move(t, n, s, {s.caret.block, to}, shift)
 		return true
@@ -954,7 +954,7 @@ code_complete_build :: proc(ui: ^Ui($Msg), area: Node, s: ^Text_Area_State, loc:
 	pd.access.role = .List
 	set_name(t, pop, "Completions")
 	// at the caret's line, under it
-	line, _, x := caret_line(t, s, s.caret)
+	line, _, x := caret_here(t, s)
 	scroll := scroll_offset(t, area)
 	inner := input_inner(d)
 	at := [2]f32{inner.x + area_text_x(s) - scroll.x + x - f32(c.prefix_len) * c.adv - th.space[.sm], inner.y - scroll.y + block_top(t, s, s.caret.block) + f32(line + 1) * s.line_h + 2}
