@@ -2192,6 +2192,16 @@ measure_text_area :: proc(t: ^Tree, n: Node, d: ^Node_Data, cc: Constraints) -> 
 		}
 	}
 	s.wrap_w = inner_w if s.wrap else 0
+	// An editor whose height follows its text is measured as far down as it
+	// can show: the guess would leave a line hidden, or an empty one.
+	corrected := false
+	if s.doc != nil && s.wrap_w > 0 && cc.min.y < cc.max.y {
+		room := cc.max.y - p[0] - p[2]
+		if s.max_lines > 0 do room = min(room, f32(s.max_lines) * s.line_h)
+		was := content_height(t, s)
+		area_measure_range(t, s, 0, room)
+		corrected = content_height(t, s) != was
+	}
 	content := content_height(t, s)
 	content_w := inner_w
 	if !s.wrap && s.doc != nil do content_w = max(content_w, area_widest(t, s))
@@ -2207,7 +2217,7 @@ measure_text_area :: proc(t: ^Tree, n: Node, d: ^Node_Data, cc: Constraints) -> 
 	}
 	st.content = {content_w, content}
 	st.viewport = {inner_w, size.y - p[0] - p[2]}
-	if anchor >= 0 && anchor < len(s.heights) && s.heights_key != was_key { // only when the heights were all thrown away
+	if anchor >= 0 && anchor < len(s.heights) && (s.heights_key != was_key || corrected) { // only when heights above it may have changed
 		st.offset.y = s.tops[anchor] + anchor_frac * s.heights[anchor]
 	}
 	st.offset = scroll_clamp(st^, st.offset)

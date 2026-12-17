@@ -72,6 +72,8 @@ version may break the API; every break is listed here.
   ending there drew wrong. The joined letters now share the glyph's width.
 - A `text_input` whose text held such a pair placed its caret without the
   kerning, up to 3 px from where the next character went.
+- A `text_area` that grows with its text could be a line too short, hiding one,
+  or a line too tall: its height was a guess that was never corrected.
 - Hindi, Bengali, Tamil and the other Indic scripts (runa 1.6.0): in an
   editor and read-only text, clicks, the caret and line breaks went to the
   wrong letters after the first joined pair, and a vowel sign drawn on the
