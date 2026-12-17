@@ -38,6 +38,12 @@ version may break the API; every break is listed here.
 
 ### Changed
 
+- Wrapped text breaks later in places: the space after a word no longer needs
+  room, so a word that fits stays on its line. Right-aligned and centred text
+  lines up by its words, not by that space.
+- A symbol Unicode shows as an emoji by default, such as ⚡ or ⬜, is drawn in
+  colour where the text's own face has it too. U+FE0E after it asks for the
+  plain one.
 - Baldr needs Odin dev-2026-12. CMYK JPEGs still show their colours: Baldr
   turns them into RGB, since the decoder now hands them back as stored.
 - In a table whose rows drag, a row is dragged by its name (a cell's text or
@@ -80,6 +86,13 @@ version may break the API; every break is listed here.
   the box.
 - A `text_area` that grows with its text could be a line too short, hiding one,
   or a line too tall: its height was a guess that was never corrected.
+- "❤️" was the text face's black heart, "❤️‍🔥" and "👨‍❤️‍👨" came out in pieces
+  and "1️⃣" never formed: an emoji's font was chosen a character at a time. It is
+  chosen for the whole emoji now.
+- Vowel signs, tone marks and accents with no composed letter were drawn one
+  letter too far right, in Hindi and Thai among others, depending on the font.
+- A word too wide for its line could be cut between a letter and its accent.
+- One letter with thousands of accents took seconds to lay out.
 - Hindi, Bengali, Tamil and the other Indic scripts (runa 1.6.0): in an
   editor and read-only text, clicks, the caret and line breaks went to the
   wrong letters after the first joined pair, and a vowel sign drawn on the
