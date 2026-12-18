@@ -91,6 +91,10 @@ version may break the API; every break is listed here.
   chosen for the whole emoji now.
 - Vowel signs, tone marks and accents with no composed letter were drawn one
   letter too far right, in Hindi and Thai among others, depending on the font.
+- A letter and its accent could come from two fonts, with the accent drawn
+  beside the letter. One font draws both wherever one has them.
+- A Persian word with a zero-width non-joiner, or a word with a soft hyphen, had
+  its halves swapped in a line that runs the other way.
 - A word too wide for its line could be cut between a letter and its accent.
 - A word in a script from the machine's own fonts could be shared between two of
   them, so that Arabic letters did not join, and a script could change face
