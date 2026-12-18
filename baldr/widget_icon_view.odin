@@ -106,7 +106,7 @@ Tile_Action :: struct($Msg: typeid) {
 icon_view :: proc(ui: ^Ui($Msg), count: int, selection: ^Selection = nil,
 	on_select: Handler(Msg, int) = nil, on_click: Handler(Msg, int) = nil,
 	on_activate: Handler(Msg, int) = nil, on_context: Handler(Msg, int) = nil,
-	drag: string = "", on_drop: Handler(Msg, Drop) = nil, accepts: string = "", drag_files: Files_Of = nil, drag_user: rawptr = nil, drag_files_out: Files_Out = nil,
+	drag: string = "", on_drop: Handler(Msg, Drop) = nil, accepts: string = "", drag_files: Files_Of = nil, drag_user: rawptr = nil, drag_files_out: Files_Out = nil, drag_leaves := false,
 	on_rest: Handler(Msg, Drag_Rest) = nil,
 	on_drag_out: Handler(Msg, Drop) = nil, on_range: Handler(Msg, [2]int) = nil,
 	on_zoom: Handler(Msg, f32) = nil, on_edit: Handler(Msg, int) = nil,
@@ -194,7 +194,7 @@ icon_view :: proc(ui: ^Ui($Msg), count: int, selection: ^Selection = nil,
 	ui.on_int[n] = on_select
 	ui.on_activate[n] = on_activate
 	if handler_live(on_click) { ui.on_row_click[n] = on_click } else { delete_key(&ui.on_row_click, n) }
-	grid_drag_register(ui, n, drag, on_drop, accepts, drag_files, drag_user, drag_files_out) // tiles drag as `drag` (a selection drags whole) and take drops On
+	grid_drag_register(ui, n, drag, on_drop, accepts, drag_files, drag_user, drag_files_out, drag_leaves) // tiles drag as `drag` (a selection drags whole) and take drops On
 	grid_rest_register(ui, n, on_rest) // …and spring open when a drag rests on one
 	if handler_live(on_place) && !handler_live(on_drop) do drop_target_bare(ui, n, drag) // a placed view still takes its own items back
 	if handler_live(on_drag_out) { ui.on_drag_out[n] = on_drag_out } else { delete_key(&ui.on_drag_out, n) } // a row dragged out and dropped in another app

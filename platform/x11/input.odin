@@ -35,7 +35,7 @@ logical :: proc(x: ^X11, ex, ey: i16) -> [2]f32 {
 @(private)
 on_button :: proc(x: ^X11, e: ^Input_Event, pressed: bool) {
 	if x.drag.live && !pressed {
-		drag_out_release(x) // letting go is the drop
+		drag_out_release(x, e.root_x, e.root_y) // letting go is the drop
 		return
 	}
 	s := surface_of_window(x, e.event)

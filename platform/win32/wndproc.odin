@@ -161,7 +161,7 @@ wnd_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM, lp
 		if s.buttons != {} {
 			pos := cursor_client_pos(s)
 			for b in platform.Mouse_Button {
-				if b in s.buttons { push_button(s, b, false, pos) }
+				if b in s.buttons { push_button(s, b, false, pos, taken = true) }
 			}
 			s.buttons = {}
 			after_release(s)
@@ -315,13 +315,13 @@ after_release :: proc(s: ^Surface) {
 }
 
 @(private)
-push_button :: proc(s: ^Surface, b: platform.Mouse_Button, pressed: bool, pos: [2]f32) {
+push_button :: proc(s: ^Surface, b: platform.Mouse_Button, pressed: bool, pos: [2]f32, taken := false) {
 	w := s.w
 	w.serial += 1
 	if s.live {
 		append(&w.queue, platform.Ev_Pointer_Button{
 			surface = s.id, button = b, pressed = pressed, pos = pos, mods = mods(), serial = w.serial,
-			time_ms = u32(GetMessageTime()),
+			time_ms = u32(GetMessageTime()), taken = taken,
 		})
 	}
 }

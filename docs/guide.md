@@ -732,6 +732,21 @@ the desktop keeps it above that window and minimises it with it (macOS
 keeps windows independent, as Mac apps do). `examples/38_windows` is the
 whole pattern.
 
+Several windows of one kind send the same messages. In `update`,
+`message_surface()` is the tag of the window the message came from, so nothing
+has to carry it; its `ok` is false for what no window sent (a job's post, a
+delay, a file dialog's answer).
+
+A drag crosses between an app's windows when its source says
+`leaves_window = true` (`drag_leaves` on a table or an icon view): another
+window takes it with an ordinary `drop_target`. Let go on nothing, it comes
+back to `on_drag_out` with `Drop.nowhere`, which is where a tab torn off gets a
+window of its own; `Drop.desktop` goes into that window's `position` where the
+desktop says where it was. Escape is never a `nowhere`. A Wayland desktop that
+does not tell the two apart sends neither, and the keyboard has no way to drag
+out, so give the app a command that does the same. `examples/39_tear_off` is
+the whole pattern.
+
 `App.icon` is the windows' icon on Windows and X11. Wayland takes it from
 the `.desktop` file named like `app_id`, and macOS from the app bundle; on
 Windows an icon compiled into the program (`odin build -resource:app.rc`,
@@ -963,7 +978,7 @@ in an app that ships them: [`THIRD_PARTY.md`](../THIRD_PARTY.md) lists them.
 ## Testing without a window
 
 Layout, reconcile, paint and accessibility all run headless. No GPU, no
-compositor, no window — which is why the suite is 1,667 tests and runs in
+compositor, no window — which is why the suite is 1,673 tests and runs in
 under a second.
 
 ```odin

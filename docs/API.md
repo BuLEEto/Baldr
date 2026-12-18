@@ -303,7 +303,7 @@ output_rect is a screen's rectangle in the desktop's own coordinates, so that `O
 message_surface :: proc() -> (tag: u64, ok: bool)
 ```
 
-message_surface is the tag of the surface whose widget, shortcut or dismiss produced the message `update` is handling, so one process with several windows applies it to the right one. ok is false for messages the app routes itself (job posts, delays, timers, watches, file dialogs, pastes) and outside update.
+message_surface is the tag of the surface whose widget, shortcut or dismiss produced the message `update` is handling, so one process with several windows applies it to the right one without putting the window in every message or node tag. ok is false for messages the app routes itself (job posts, delays, timers, watches, file dialogs, pastes) and outside update.
 
 ### `run`
 
@@ -5106,7 +5106,7 @@ table :: proc(ui: ^Ui($Msg), columns: []Column, count: int, selection: ^Selectio
 	on_select: Handler(Msg, int) = nil, on_click: Handler(Msg, int) = nil,
 	on_activate: Handler(Msg, int) = nil, on_context: Handler(Msg, int) = nil,
 	sort: Sort = {column = -1}, on_sort: Handler(Msg, int) = nil,
-	drag: string = "", on_drop: Handler(Msg, Drop) = nil, accepts: string = "", drag_files: Files_Of = nil, drag_user: rawptr = nil, drag_files_out: Files_Out = nil,
+	drag: string = "", on_drop: Handler(Msg, Drop) = nil, accepts: string = "", drag_files: Files_Of = nil, drag_user: rawptr = nil, drag_files_out: Files_Out = nil, drag_leaves := false,
 	on_rest: Handler(Msg, Drag_Rest) = nil,
 	on_drag_out: Handler(Msg, Drop) = nil, on_range: Handler(Msg, [2]int) = nil,
 	on_zoom: Handler(Msg, f32) = nil, on_edit: Handler(Msg, Cell_Ref) = nil,
@@ -5184,7 +5184,7 @@ PICTURE_TILE is a picture tile's default size: a cover and two lines.
 icon_view :: proc(ui: ^Ui($Msg), count: int, selection: ^Selection = nil,
 	on_select: Handler(Msg, int) = nil, on_click: Handler(Msg, int) = nil,
 	on_activate: Handler(Msg, int) = nil, on_context: Handler(Msg, int) = nil,
-	drag: string = "", on_drop: Handler(Msg, Drop) = nil, accepts: string = "", drag_files: Files_Of = nil, drag_user: rawptr = nil, drag_files_out: Files_Out = nil,
+	drag: string = "", on_drop: Handler(Msg, Drop) = nil, accepts: string = "", drag_files: Files_Of = nil, drag_user: rawptr = nil, drag_files_out: Files_Out = nil, drag_leaves := false,
 	on_rest: Handler(Msg, Drag_Rest) = nil,
 	on_drag_out: Handler(Msg, Drop) = nil, on_range: Handler(Msg, [2]int) = nil,
 	on_zoom: Handler(Msg, f32) = nil, on_edit: Handler(Msg, int) = nil,
@@ -6638,6 +6638,13 @@ baldr.drop_target(ui, chip, proc(e: baldr.Ev(baldr.Drop)) -> Msg { return Reorde
 
 Across apps: a source with `files` (a proc giving the paths, asked once as the drag is picked up) is handed to the compositor as text/uri-list, so it can be dropped in a file manager or a terminal; another app's drag over the window is a drag of kind "files" that a `drop_target(accepts = "files")` receives with the paths in Drop.files.
 
+Across the app's own windows: a source with `leaves_window` goes over the window's edge with no files to its name. Another window of the app takes it as a drag of the same kind and tag, and let go on nothing it is an `on_drag_out` whose Drop says `nowhere`: a tab torn off into a new window.
+
+```odin
+baldr.draggable(ui, tab, "tab", tag = id, leaves_window = true,
+	on_drag_out = proc(e: baldr.Ev(baldr.Drop)) -> Msg { return Tear_Off{tab = e.value.tag, at = e.value.desktop} })
+```
+
 ### `Drop_Position`
 
 ```odin
@@ -6670,6 +6677,13 @@ Drop :: struct {
 	// the target's own drop point). Carried in the message because
 	// `Ui.context_pos` is shared and the next event may overwrite it first.
 	at:         [2]f32,
+	// For `on_drag_out`, from a source that `leaves_window`: it was let go
+	// outside the window and nothing took it. Escape is never this.
+	nowhere:    bool,
+	// …and where that was, in the desktop's coordinates, which is what
+	// `Surface_Desc.position` takes for a window opened there. nil where the
+	// desktop does not say: Wayland and, for now, Windows.
+	desktop:    Maybe([2]i32),
 }
 ```
 
@@ -6752,6 +6766,7 @@ Drag_Source :: struct {
 	count: int,
 	files: Files_Of, // the paths; nil (and no files_out) = the drag stays inside the window
 	files_out: Files_Out, // the paths for a drag that *leaves*, made as it goes
+	leaves: bool,   // it may leave the window with no files (leaves_window)
 	user:  rawptr,
 }
 ```
@@ -6766,6 +6781,7 @@ Grid_Drag :: struct {
 	accepts: string, // owned; used when the view has an on_drop
 	files:   Files_Of,
 	files_out: Files_Out,
+	leaves:  bool,
 	user:    rawptr,
 }
 ```
@@ -6787,10 +6803,10 @@ Drop_Target lives in the tree so paint can read it without the message type.
 
 ```odin
 draggable :: proc(ui: ^Ui($Msg), n: Node, kind: string, tag: u64 = 0, count: int = 1, files: Files_Of = nil, user: rawptr = nil,
-	on_drag_out: Handler(Msg, Drop) = nil, files_out: Files_Out = nil)
+	on_drag_out: Handler(Msg, Drop) = nil, files_out: Files_Out = nil, leaves_window := false)
 ```
 
-draggable marks `n` (a node just built) as a drag source. `count` > 1 says the drag stands for a selection (the ghost shows a badge). A free-standing source becomes a Tab stop (named by its first text when it has no name) so the keyboard path — Ctrl+X, move focus, Ctrl+V — can reach it; rows inside a tree, table or icon view stay under their view's single Tab stop (those register through drag_register). `on_drag_out` hears when a drag carrying `files` left the window and was dropped in another app: a Drop with the action that app took (a Move means the files are gone from here).
+draggable marks `n` (a node just built) as a drag source. `count` > 1 says the drag stands for a selection (the ghost shows a badge). A free-standing source becomes a Tab stop (named by its first text when it has no name) so the keyboard path — Ctrl+X, move focus, Ctrl+V — can reach it; rows inside a tree, table or icon view stay under their view's single Tab stop (those register through drag_register). `on_drag_out` hears when a drag carrying `files` left the window and was dropped in another app: a Drop with the action that app took (a Move means the files are gone from here).  `leaves_window` (`drag_leaves` on a table or an icon view) lets a drag with no files leave too. Over another window of the app it is this drag, dropped on that window's `drop_target` with this kind and tag; no other program takes it. Let go anywhere else outside this window, `on_drag_out` hears a Drop with `nowhere`, for the app to open a window for it. Cancelling it, or letting go back over this window, says nothing. `nowhere` waits for the desktop to say the button came up, which some Wayland desktops do not, and the keyboard cannot drag out of a window: give the app a command for it as well ("Move to New Window").
 
 ### `drop_target`
 
@@ -6841,7 +6857,7 @@ drag_cancel lets the ghost spring back to where it was picked up, then ends the 
 drag_leave_window :: proc(ui: ^Ui($Msg)) -> bool
 ```
 
-drag_leave_window: a pointer drag with files leaves the window: the compositor takes it over with the paths as text/uri-list (and plain text). True when it did; the drag stays active and comes back through drag_ext_* if the pointer returns, or ends with drag_ext_end.  The source is asked `files_out` if it gave one, and `files` otherwise. A `files_out` that hands back a promise has its paths written into the other program only once it says the files are there (dnd_files.odin).
+drag_leave_window: a pointer drag leaves the window: the compositor takes it over, with its files as text/uri-list (and plain text), and under a form only this app knows where it `leaves` without needing any. True when it did; the drag stays active and comes back through drag_ext_* if the pointer returns, or ends with drag_ext_end. Refused once, it stays in the window: asking again on every move would ask the source for its files, and draw its picture, each time.  The source is asked `files_out` if it gave one, and `files` otherwise. A `files_out` that hands back a promise has its paths written into the other program only once it says the files are there (dnd_files.odin).
 
 ### `drag_ext_enter`
 
@@ -6894,10 +6910,10 @@ drag_ext_data: the data another app's drop asked for arrived (ok false: the sour
 ### `drag_ext_end`
 
 ```odin
-drag_ext_end :: proc(ui: ^Ui($Msg), dropped: bool, action: Drop_Action = .Default) -> bool
+drag_ext_end :: proc(ui: ^Ui($Msg), dropped: bool, action: Drop_Action = .Default, let_go := false, at: Maybe([2]i32) = nil) -> bool
 ```
 
-drag_ext_end: our drag that the compositor held ended elsewhere.
+drag_ext_end: our drag that the compositor held ended elsewhere: dropped in another app, cancelled, or (`let_go`) released outside this window where nothing took it, at `at` on the desktop if that is known.
 
 ### `drag_end`
 
@@ -8223,10 +8239,11 @@ Clickable: a container that takes a click as a whole.
 ```odin
 clickable :: proc(ui: ^Ui($Msg), n: Node, on_click: Maybe(Msg), label := "", on_context: Maybe(Msg) = nil,
 	on_scroll: Handler(Msg, Scroll) = nil, on_double_click: Maybe(Msg) = nil, focus_on_click := true, tag: u64 = 0,
+	on_middle_click: Maybe(Msg) = nil,
 	loc := #caller_location)
 ```
 
-clickable makes container `n` (a card, a column) one control that takes a click as a whole: a click on it, or Enter or Space while it has focus, sends `on_click`, while the controls inside it keep their own clicks (a notification card taking its default action, its buttons their own). It is one Tab stop and shows the hover and press a list row does. `on_context` is what a right-click on it, or the Menu key while it has focus, sends (a pinned tile's Unpin). For assistive technology it is a Button named `label` (the card's title). nil makes it plain again. `on_scroll` is a wheel or touchpad scroll over it, the leftover part of a step kept between scrolls as a button's is — for a control too small to be a button that still steps with the wheel. `tag` is echoed back in `Ev.tag` (0 leaves the node's own tag as it is). `on_double_click` is the second of two clicks close in time and place, arriving after that click's `on_click`; a third click starts a new pair. `on_double_click`, `on_context` and `on_scroll` hang off the click, so `on_click = nil` drops them too (passing one without an `on_click` is a diagnostic); a node that should answer those but not a plain click wants a `pointer_area`, or an `on_click` the app ignores. A control needs its double-click here: a `pointer_area` on a control never pairs presses, because its press stops at the hovered node, which is the area itself.  c := baldr.card(ui, key = n.id) baldr.clickable(ui, c, Msg(Open{n.id}), label = n.summary)
+clickable makes container `n` (a card, a column) one control that takes a click as a whole: a click on it, or Enter or Space while it has focus, sends `on_click`, while the controls inside it keep their own clicks (a notification card taking its default action, its buttons their own). It is one Tab stop and shows the hover and press a list row does. `on_context` is what a right-click on it, or the Menu key while it has focus, sends (a pinned tile's Unpin). For assistive technology it is a Button named `label` (the card's title). nil makes it plain again. `on_scroll` is a wheel or touchpad scroll over it, the leftover part of a step kept between scrolls as a button's is — for a control too small to be a button that still steps with the wheel. `tag` is echoed back in `Ev.tag` (0 leaves the node's own tag as it is). `on_double_click` is the second of two clicks close in time and place, arriving after that click's `on_click`; a third click starts a new pair. `on_middle_click` is a middle press and release on it (a tab closing), which no keyboard reaches: offer the same thing elsewhere too. `on_double_click`, `on_context`, `on_scroll` and `on_middle_click` hang off the click, so `on_click = nil` drops them too (passing one without an `on_click` is a diagnostic); a node that should answer those but not a plain click wants a `pointer_area`, or an `on_click` the app ignores. A control needs its double-click here: a `pointer_area` on a control never pairs presses, because its press stops at the hovered node, which is the area itself.  c := baldr.card(ui, key = n.id) baldr.clickable(ui, c, Msg(Open{n.id}), label = n.summary)
 
 ## color.odin
 

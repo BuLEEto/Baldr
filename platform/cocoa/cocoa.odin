@@ -383,6 +383,10 @@ destroy_surface :: proc(c: ^Cocoa, s: ^Surface) {
 	idle_release(c, s)  // a window that asked for the screen to stay on, going away
 	cursor_release(s)   // …and a picture cursor it owned
 	clock_stop(s)       // …and its display link, before the view it hangs off goes
+	if c.drag_out.source == s.id do c.drag_out = {} // a drag's source may close as it is dropped: nobody hears that session end
+	if s.view != nil { // AppKit may hold the view a little longer, and call it
+		if slot := (^^Surface)(ObjC.object_getIndexedIvars(ObjC.id(s.view))); slot != nil do slot^ = nil
+	}
 	if s.win != nil {
 		s.win->setDelegate(nil)
 		s.win->close()

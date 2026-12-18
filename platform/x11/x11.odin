@@ -498,6 +498,7 @@ surface_destroy :: proc(b: ^platform.Backend, id: platform.Surface) {
 	ss.live = false
 	idle_release(x, ss) // a window that closes while playing stops asking
 	if x.kbd_focus == ss do x.kbd_focus = nil
+	drag_surface_gone(x, ss)
 	if ss.window != WINDOW_NONE {
 		api.destroy_window(x.conn, ss.window)
 		api.flush(x.conn)

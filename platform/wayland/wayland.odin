@@ -176,6 +176,8 @@ State :: struct {
 	drag_source_l: wl.Wl_Data_Source_Listener,
 	drag_items:    []platform.Clip_Item, // what it offers (owned)
 	drag_action:   wl.Wl_Data_Device_Manager_Dnd_Action, // what the target chose for it (the source's action event)
+	drag_let_go:   bool,             // the compositor said the button came up (dnd_drop_performed)
+	drag_over:     platform.Surface, // …and our surface under it then, 0 for none
 	drag_icon:     wl.Proxy,             // the surface the compositor draws beside the pointer while it carries our drag
 	drag_icon_pic: Cursor_Picture,       // its buffer, size and scale (the same shm picture a cursor uses)
 	drag_icon_vp:  wl.Proxy,             // its viewport, where there is a viewporter to size it in logical px

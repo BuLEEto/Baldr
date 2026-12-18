@@ -637,6 +637,7 @@ surface_destroy :: proc(b: ^platform.Backend, s: platform.Surface) {
 	if ss == nil do return
 	debugf(st, "surface %d destroyed", s)
 	was_lock := ss.lock_surface != nil
+	if st.dnd_surface == ss do st.dnd_surface = nil // a drag is over it
 	surface_teardown(st, ss)
 	st.surfaces[int(s) - 1] = nil
 	wl.display_flush(st.display)

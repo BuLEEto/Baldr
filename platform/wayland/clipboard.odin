@@ -182,7 +182,7 @@ on_data_enter :: proc "c" (data: rawptr, p: wl.Proxy, serial: u32, surface: wl.P
 		all := wl.WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY | wl.WL_DATA_DEVICE_MANAGER_DND_ACTION_MOVE | wl.WL_DATA_DEVICE_MANAGER_DND_ACTION_ASK
 		wl.wl_data_offer_set_actions(o.proxy, all, wl.WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY)
 	}
-	wl.wl_data_offer_accept(o.proxy, serial, dnd_best_mime(o))
+	wl.wl_data_offer_accept(o.proxy, serial, dnd_best_mime(st, o))
 	debugf(st, "drag: entered surface %d at %v offering %v", s.id, st.dnd_pos, o.mimes[:])
 	mimes := make([]string, len(o.mimes), text_allocator(st))
 	for m, i in o.mimes do mimes[i] = strings.clone(m, text_allocator(st))
@@ -190,8 +190,11 @@ on_data_enter :: proc "c" (data: rawptr, p: wl.Proxy, serial: u32, surface: wl.P
 }
 
 @(private)
-dnd_best_mime :: proc(o: ^Data_Offer) -> cstring {
+dnd_best_mime :: proc(st: ^State, o: ^Data_Offer) -> cstring {
 	for want in DRAG_MIMES do for have in o.mimes do if have == string(want) do return want
+	// Only this process's own: accepted from another Baldr app, it would be
+	// dropped here with nobody to take it, and its source would wait.
+	if st.drag_source != nil do for have in o.mimes do if have == platform.MIME_DRAG_OWN do return platform.MIME_DRAG_OWN
 	return nil
 }
 
@@ -238,6 +241,7 @@ dnd_action_of :: proc(st: ^State, o: ^Data_Offer) -> platform.Drag_Action {
 		if .Shift in st.mods do return .Move
 	}
 	if o == nil || wl.proxy_version(o.proxy) < 3 do return .Default
+	if drag_only_ours(st.drag_items) do return .Default // it offers nothing but a move, so a move is nobody's choice
 	switch o.action {
 	case wl.WL_DATA_DEVICE_MANAGER_DND_ACTION_MOVE: return .Move
 	case wl.WL_DATA_DEVICE_MANAGER_DND_ACTION_ASK:  return .Ask
@@ -265,7 +269,7 @@ drag_accept :: proc(b: ^platform.Backend, accept: bool) {
 	st := state(b)
 	o := st.dnd_offer
 	if o == nil || st.dnd_dropped do return
-	wl.wl_data_offer_accept(o.proxy, st.dnd_serial, dnd_best_mime(o) if accept else nil)
+	wl.wl_data_offer_accept(o.proxy, st.dnd_serial, dnd_best_mime(st, o) if accept else nil)
 	wl.display_flush(st.display)
 }
 
@@ -459,18 +463,42 @@ drag_start :: proc(b: ^platform.Backend, surface: platform.Surface, items: []pla
 	st.drag_source_l.cancelled = on_drag_source_cancelled
 	st.drag_source_l.dnd_finished = on_drag_source_finished
 	st.drag_source_l.action = on_drag_source_action
+	st.drag_source_l.dnd_drop_performed = on_drag_source_let_go
+	st.drag_let_go, st.drag_over = false, 0
 	st.drag_action = wl.WL_DATA_DEVICE_MANAGER_DND_ACTION_NONE
 	wl.wl_data_source_add_listener(st.drag_source, &st.drag_source_l, st)
 	st.drag_items = items_clone(items)
 	for it in st.drag_items do wl.wl_data_source_offer(st.drag_source, strings.clone_to_cstring(it.mime, context.temp_allocator))
 	if wl.proxy_version(st.drag_source) >= 3 {
-		wl.wl_data_source_set_actions(st.drag_source, wl.WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY | wl.WL_DATA_DEVICE_MANAGER_DND_ACTION_MOVE)
+		// Something only our own windows take is moved, never copied, and the
+		// compositor's cursor says which.
+		actions := wl.WL_DATA_DEVICE_MANAGER_DND_ACTION_MOVE
+		if !drag_only_ours(st.drag_items) do actions |= wl.WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY
+		wl.wl_data_source_set_actions(st.drag_source, actions)
 	}
 	st.drag_icon = drag_icon_make(st, icon)
 	wl.wl_data_device_start_drag(st.data_device, st.drag_source, s.wl_surface, st.drag_icon, serial)
 	wl.display_flush(st.display)
 	debugf(st, "drag: handed to the compositor with %d forms, icon %dx%d", len(items), icon.size.x, icon.size.y)
 	return true
+}
+
+// drag_only_ours: a drag offering nothing another program could take.
+@(private)
+drag_only_ours :: proc(items: []platform.Clip_Item) -> bool {
+	return len(items) == 1 && items[0].mime == platform.MIME_DRAG_OWN
+}
+
+// on_drag_source_let_go: the person let go of our drag, whether or not
+// anything takes it. A cancel that follows is a release on nothing; one that
+// comes without this is Escape, or a compositor that does not say
+// (wayland/wayland#140), and is never taken for a release.
+@(private)
+on_drag_source_let_go :: proc "c" (data: rawptr, p: wl.Proxy) {
+	st := (^State)(data)
+	if p != st.drag_source do return
+	st.drag_let_go = true
+	st.drag_over = st.dnd_surface.id if st.dnd_surface != nil else 0
 }
 
 @(private)
@@ -482,7 +510,8 @@ on_drag_source_cancelled :: proc "c" (data: rawptr, p: wl.Proxy) {
 		return
 	}
 	drag_source_drop(st)
-	push(st, platform.Ev_Drag_End{dropped = false})
+	debugf(st, "drag: %s", "let go on nothing" if st.drag_let_go else "cancelled")
+	push(st, platform.Ev_Drag_End{dropped = false, let_go = st.drag_let_go, over = st.drag_over})
 }
 
 @(private)

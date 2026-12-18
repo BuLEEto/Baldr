@@ -2307,7 +2307,8 @@ close_event :: proc(rt: ^Runtime($State, $Msg), e: platform.Ev_Close, debug: boo
 
 // message_surface is the tag of the surface whose widget, shortcut or
 // dismiss produced the message `update` is handling, so one process with
-// several windows applies it to the right one. ok is false for messages the
+// several windows applies it to the right one without putting the window in
+// every message or node tag. ok is false for messages the
 // app routes itself (job posts, delays, timers, watches, file dialogs,
 // pastes) and outside update.
 message_surface :: proc() -> (tag: u64, ok: bool) {
@@ -2853,7 +2854,9 @@ run :: proc(app: App($State, $Msg)) -> Error {
 			case platform.Ev_Drag_End:
 				for c in rt.ctxs {
 					hide_drag_left(c, 0, clock_ms(&c.fc)) // wherever it was: a drag that ends names no surface
-					if drag_ext_end(&c.ui, e.dropped, e.action) do c.needs_frame = true
+					// Let go over the window it came from, it went nowhere at all.
+					let_go := e.let_go && ctx_for(&rt, e.over) != c
+					if drag_ext_end(&c.ui, e.dropped, e.action, let_go, e.at) do c.needs_frame = true
 				}
 			case platform.Ev_Drag_Data:
 				for c in rt.ctxs do if drag_ext_data(&c.ui, e.data, e.ok) do c.needs_frame = true
@@ -2863,6 +2866,7 @@ run :: proc(app: App($State, $Msg)) -> Error {
 				if c == nil do continue
 				c.ui.pointer.mods = map_mods(e.mods)
 				if e.pressed do c.ui.pointer.press_serial = e.serial
+				if e.taken && c.ui.drag.active && drag_end(&c.ui) do c.needs_frame = true
 				at := popup_pointer(c, e.surface, e.pos)
 				scope := c.ui.tree.pointer_scope
 				// Counted, acted on, sampled — in that order, in one place

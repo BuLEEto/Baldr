@@ -50,7 +50,8 @@ Drag_In :: struct {
 // Drag_Out is a drag that left one of our windows.
 @(private)
 Drag_Out :: struct {
-	live: bool,
+	live:   bool,
+	source: platform.Surface, // the window it left
 }
 
 @(private)
@@ -82,7 +83,7 @@ drag_in_clear :: proc(c: ^Cocoa) {
 // registered is never offered to the view at all, so this is the ceiling on
 // what any app built on the toolkit can receive here.
 @(private)
-DRAGGED_UTIS := [?]string{UTI_FILE_URL, UTI_TEXT, UTI_PNG, UTI_TIFF, UTI_JPEG, UTI_HTML}
+DRAGGED_UTIS := [?]string{UTI_FILE_URL, UTI_TEXT, UTI_PNG, UTI_TIFF, UTI_JPEG, UTI_HTML, UTI_DRAG_OWN}
 
 // drag_register says the view takes drops. Called when the view is made.
 @(private)
@@ -348,7 +349,13 @@ b_drag_start :: proc(b: ^platform.Backend, surface: platform.Surface, items: []p
 		fmt.eprintfln("baldr/cocoa: drag_start from surface %v: %d item(s), session %v", surface, n, session != nil)
 	}
 	if session == nil do return false
-	c.drag_out.live = true
+	// Let go on nothing, this one becomes a window there: flying the picture
+	// home first would hold that up, and by then the button is up for an
+	// Escape too, so v_session_ended could not tell the two apart.
+	for it in items do if it.mime == platform.MIME_DRAG_OWN {
+		intrinsics.objc_send(nil, session, "setAnimatesToStartingPositionsOnCancelOrFail:", NS.BOOL(false))
+	}
+	c.drag_out = {live = true, source = surface}
 	return true
 }
 
@@ -452,6 +459,17 @@ v_source_mask :: proc "c" (self: ObjC.id, cmd: ObjC.SEL, session: ObjC.id, conte
 	return DRAG_OP_COPY | DRAG_OP_MOVE
 }
 
+// surface_at is our surface showing at a point on the screen (AppKit's own
+// coordinates), 0 where another program's window, or nothing, is in front.
+@(private = "file")
+surface_at :: proc(c: ^Cocoa, at: NS.Point) -> platform.Surface {
+	n := intrinsics.objc_send(NS.Integer, NS.Window, "windowNumberAtPoint:belowWindowWithWindowNumber:", at, NS.Integer(0))
+	for s in c.surfaces do if s != nil && s.win != nil {
+		if intrinsics.objc_send(NS.Integer, s.win, "windowNumber") == n do return s.id
+	}
+	return 0
+}
+
 @(private)
 v_session_ended :: proc "c" (self: ObjC.id, cmd: ObjC.SEL, session: ObjC.id, at: NS.Point, operation: NS.UInteger) {
 	s := surface_of(self)
@@ -459,10 +477,17 @@ v_session_ended :: proc "c" (self: ObjC.id, cmd: ObjC.SEL, session: ObjC.id, at:
 	c := s.cocoa
 	context = c.ctx
 	c.drag_out.live = false
-	if c.debug_files do fmt.eprintfln("baldr/cocoa: drag ended, operation %v", operation)
+	// AppKit ends a drag the same way for Escape and for a release on nothing.
+	// What differs is the button: still down, the person did not let go.
+	dropped := operation != DRAG_OP_NONE
+	let_go := !dropped && intrinsics.objc_send(NS.UInteger, NS.Event, "pressedMouseButtons") & 1 == 0
+	if c.debug_files do fmt.eprintfln("baldr/cocoa: drag ended, operation %v, let go on nothing %v", operation, let_go)
 	append(&c.queue, platform.Ev_Drag_End{
-		dropped = operation != DRAG_OP_NONE,
+		dropped = dropped,
 		action  = drag_action(operation),
+		let_go  = let_go,
+		over    = surface_at(c, at) if let_go else 0,
+		at      = desktop_point(at),
 	})
 	b_wake(&c.backend)
 }

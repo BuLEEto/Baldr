@@ -138,4 +138,41 @@ a_clickable_takes_the_wheel :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(ui.msgs), 0)
 }
 
+// A middle press and release on it sends on_middle_click and not the click;
+// one let go elsewhere sends nothing. It goes with the click it hangs off.
+@(test)
+a_middle_click_on_a_clickable :: proc(t: ^testing.T) {
+	ui: Ui(Clickable_KMsg)
+	ui_init(&ui)
+	defer ui_destroy(&ui)
+	tab_row :: proc(ui: ^Ui(Clickable_KMsg), live: bool) -> Node {
+		begin_view(ui)
+		column(ui, padding = .md)
+		n := row(ui, width = 120, height = 30, key = 1)
+		text(ui, "Notes")
+		end(ui)
+		on_click, on_middle: Maybe(Clickable_KMsg)
+		if live do on_click, on_middle = Clickable_KMsg(1), Clickable_KMsg(9)
+		clickable(ui, n, on_click, label = "Notes", on_middle_click = on_middle)
+		end(ui)
+		end_view(ui)
+		frame(&ui.tree, {400, 300})
+		return n
+	}
+	n := tab_row(&ui, true)
+	at := centre_of(&ui.tree, n)
+	pointer_button(&ui, .Middle, true, at)
+	pointer_button(&ui, .Middle, false, at)
+	testing.expect_value(t, len(ui.msgs), 1)
+	if len(ui.msgs) == 1 do testing.expect_value(t, ui.msgs[0], Clickable_KMsg(9))
+	clear(&ui.msgs)
+	pointer_button(&ui, .Middle, true, at)
+	pointer_button(&ui, .Middle, false, {390, 290})
+	testing.expect_value(t, len(ui.msgs), 0)
+	tab_row(&ui, false)
+	pointer_button(&ui, .Middle, true, at)
+	pointer_button(&ui, .Middle, false, at)
+	testing.expect_value(t, len(ui.msgs), 0)
+}
+
 } // when ODIN_TEST

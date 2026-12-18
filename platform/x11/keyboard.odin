@@ -138,6 +138,9 @@ on_key :: proc(x: ^X11, e: ^Input_Event, pressed: bool) {
 	}
 
 	key, sym, text := xkb.translate(&x.keys, keycode, text_allocator(x))
+	// A drag out of the window is ours to end, as a compositor ends its own:
+	// the toolkit only ends its half, and the release would still drop.
+	if pressed && key == .Escape && drag_out_cancel(x) do return
 	debugf(x, "key %v (keycode %d, sym %#x) %s%s -> %q", key, keycode, sym,
 		"pressed" if pressed else "released", " (repeat)" if repeat else "", text)
 	push(x, platform.Ev_Key{

@@ -183,7 +183,7 @@ needs nothing installed to lay out text.
 | **Audio** | playback and capture of PCM on PulseAudio, WASAPI and CoreAudio. No codecs: an app decodes Opus, MP3 or FLAC with its own library and hands over the samples |
 | **Untrusted input** | pictures, pastes, drops, links, notifications and other programs' messages are bounded and checked — see [the guide](docs/guide.md#untrusted-input) for what is promised |
 | **Async** | commands from `update` (jobs on threads, delays, file IO, clipboard), subscriptions (timers, file watches) |
-| **Testing** | layout, reconcile, paint and accessibility all run headless — 1,667 tests across 9 packages, no GPU or window needed |
+| **Testing** | layout, reconcile, paint and accessibility all run headless — 1,673 tests across 9 packages, no GPU or window needed |
 | **Speed** | measured on a Ryzen 9 7900 with a Radeon RX 7600, optimised build, CPU and GPU together: the gallery's first frame 55 ms after launch; a click that changes one control 0.3 ms; a switch to another page 1.4 ms; a typed key 0.4 ms; a spinner animating 0.2 ms a frame; and an idle window draws nothing at all |
 | **Footprint** | a hello world is 14 MB built optimised (13.7 MB with `-o:size`): 3.5 MB of it is the embedded fonts and most of the rest Unicode, emoji and icon tables, so text and icons work on a machine with nothing installed. An idle window uses no CPU: nothing is drawn until something changes |
 
@@ -265,7 +265,7 @@ git clone https://github.com/BuLEEto/Baldr baldr && cd baldr
 ./build.sh example 00_gallery run       # the gallery: most widgets, every theme
 ```
 
-[`examples/`](examples/) lists all 40 examples, and the order to read them
+[`examples/`](examples/) lists all 41 examples, and the order to read them
 in.
 
 **On Windows**, `build.sh` is a bash script, so from `cmd` or PowerShell use
@@ -319,7 +319,7 @@ import "baldr:gpu"         // only if you draw on a canvas yourself
 ./build.sh check                 # type-check every package, every target
 ./build.sh example 01_hello run  # the counter, in a window
 ./build.sh gallery               # build 00_gallery alone: the quick check after an API change
-./build.sh examples              # build all 40 examples, in a couple of minutes
+./build.sh examples              # build all 41 examples, in a couple of minutes
 ./build.sh api                   # regenerate docs/API.md from the doc comments
 ```
 
@@ -350,14 +350,14 @@ BALDR_VALIDATE=1 build/<name>                # Vulkan validation layer (on by de
 | `assets/` | the embedded fonts with their licences, and the gallery's sample pictures |
 | `third_party/` | runa, the vendored pure-Odin text engine; the Lucide icons; the Unicode data licence |
 | `docs/` | the guide, the widget table, the generated API reference, and the screenshots |
-| `examples/` | 40 examples, [listed with where to start](examples/README.md); `00_gallery` is the gallery, `00_headless` renders without a window |
+| `examples/` | 41 examples, [listed with where to start](examples/README.md); `00_gallery` is the gallery, `00_headless` renders without a window |
 | `spikes/` | throwaway feasibility programs. Not API, not supported, kept because their findings are |
 | `tools/` | the API-doc generator, the icon and emoji generators, the Wayland protocol scanner, the backend coverage count, click injectors for testing on Wayland and macOS, and the scripts that sync to the Windows and macOS build machines |
 
 ## Documentation
 
 - **[`docs/guide.md`](docs/guide.md)** — start here: the model, layout, events, commands, theming, accessibility, testing
-- **[`examples/README.md`](examples/README.md)** — the 40 examples by job, and the order to read them in
+- **[`examples/README.md`](examples/README.md)** — the 41 examples by job, and the order to read them in
 - **[`docs/widgets.md`](docs/widgets.md)** — every widget: signature, behaviour, accessibility mapping
 - **[`docs/API.md`](docs/API.md)** — the full generated reference, from the doc comments
 - **[`docs/a11y-expected.md`](docs/a11y-expected.md)** — what a screen reader should say for each widget: role, name, states, value
@@ -401,7 +401,7 @@ the front page than leave you to work it out from a commit log.
 What I would ask you to judge it by is not who typed it, but what stands in
 for "a human was careful here":
 
-- **A claim in this repo is a measurement.** 1,667 headless tests run with
+- **A claim in this repo is a measurement.** 1,673 headless tests run with
   no GPU and no window, and every view they build is checked to draw only
   inside the area a repaint of it clears; the gate fails on a drawing
   outside it and on any leaked byte; `./build.sh check` type-checks every package for

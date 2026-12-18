@@ -38,6 +38,7 @@ import "baldr:platform"
 @(private) UTI_JPEG     :: "public.jpeg"
 @(private) UTI_HTML     :: "public.html"
 @(private) UTI_FILE_URL :: "public.file-url"
+@(private) UTI_DRAG_OWN :: "dev.baldr.drag" // platform.MIME_DRAG_OWN: an app's own drag, between its own windows
 
 @(private) MIME_TEXT_UTF8 :: "text/plain;charset=utf-8"
 @(private) MIME_TEXT      :: "text/plain"
@@ -62,6 +63,7 @@ uti_for_mime :: proc(mime: string) -> (string, bool) {
 	case strings.equal_fold(mime, MIME_PNG):  return UTI_PNG, true
 	case strings.equal_fold(mime, MIME_JPEG): return UTI_JPEG, true
 	case strings.equal_fold(mime, MIME_HTML): return UTI_HTML, true
+	case mime == platform.MIME_DRAG_OWN: return UTI_DRAG_OWN, true
 	}
 	return "", false
 }
@@ -100,6 +102,7 @@ mimes_of_uti :: proc(out: ^[dynamic]string, uti: string, allocator: mem.Allocato
 	case UTI_JPEG:          types_add(out, MIME_JPEG, allocator)
 	case UTI_HTML:          types_add(out, MIME_HTML, allocator)
 	case UTI_FILE_URL:      types_add(out, MIME_URI_LIST, allocator)
+	case UTI_DRAG_OWN:      types_add(out, platform.MIME_DRAG_OWN, allocator)
 	}
 }
 

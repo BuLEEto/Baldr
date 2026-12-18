@@ -58,6 +58,7 @@ Read them in this order and you have met most of what an app is made of:
 | `23_chrome` | a window that draws its own title bar and still does everything a real one does |
 | `37_custom` | a widget of your own: a star rating drawn from scratch with `custom`, with hover preview, click, keys and its accessible name |
 | `38_windows` | two windows from one state: a Preferences window that belongs to the main one (`parent`), opened and closed by messages |
+| `39_tear_off` | tabs dragged between windows or out to one of their own (`leaves_window`), every window sending the same messages (`message_surface`) |
 
 ### Text and editing
 

@@ -421,12 +421,27 @@ Ev_Backdrop_Map :: struct {
 // handed to the compositor with drag_start when it leaves our surface,
 // ends with Ev_Drag_End; over another of our surfaces its Enter says
 // `own`, and its data is answered from memory.
+//
+// Ev_Drag_End's `let_go` tells a release that nothing took from a cancel.
+// It is true only where the desktop said the button came up: Escape must
+// never read as letting go, so a backend that cannot tell leaves it false.
 Ev_Drag_Enter  :: struct { surface: Surface, pos: [2]f32, mimes: []string, own: bool }
 Ev_Drag_Motion :: struct { surface: Surface, pos: [2]f32 }
 Ev_Drag_Leave  :: struct { surface: Surface }
 Ev_Drag_Drop   :: struct { surface: Surface, pos: [2]f32, action: Drag_Action, mods: Mods }
 Ev_Drag_Data   :: struct { data: []u8, ok: bool } // what drag_receive asked for, owned by the backend until the next pump; ok false when the source gave nothing in time
-Ev_Drag_End    :: struct { dropped: bool, action: Drag_Action }
+Ev_Drag_End    :: struct {
+	dropped: bool,
+	action:  Drag_Action,
+	let_go:  bool,          // not dropped: let go where nothing took it, rather than cancelled
+	over:    Surface,       // …which of our surfaces it was over then, 0 for none
+	at:      Maybe([2]i32), // …and where, in `Output.pos` coordinates, where the backend knows
+}
+
+// MIME_DRAG_OWN is the form an app's own drag is offered under when it
+// leaves the window with nothing for other programs. No program takes it,
+// and it carries nothing: the windows of one app share the drag in memory.
+MIME_DRAG_OWN :: "application/x-baldr-drag"
 
 // Drag_Action is what a drop should do with what it carries. Default: the
 // user asked for nothing in particular, so the target decides (a file
@@ -556,7 +571,9 @@ Ev_Pointer_Leave  :: struct { surface: Surface }
 // `time_ms` is the input event's own time, in ms on the compositor's clock:
 // only differences between two events mean anything (a stroke's speed).
 Ev_Pointer_Motion :: struct { surface: Surface, pos: [2]f32, time_ms: u32, mods: Mods }
-Ev_Pointer_Button :: struct { surface: Surface, button: Mouse_Button, pressed: bool, pos: [2]f32, mods: Mods, serial: u32, time_ms: u32 }
+// `taken` on a release: the desktop took the pointer away (Alt+Tab on
+// Windows) with the button still down, so a drag is cancelled, not dropped.
+Ev_Pointer_Button :: struct { surface: Surface, button: Mouse_Button, pressed: bool, pos: [2]f32, mods: Mods, serial: u32, time_ms: u32, taken: bool }
 
 // Pen_Tool is what is touching a drawing tablet: a pen, its eraser end, and
 // the rarer tools tablets report.

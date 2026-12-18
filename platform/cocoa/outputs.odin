@@ -206,6 +206,13 @@ m_screens_changed :: proc "c" (self: ObjC.id, cmd: ObjC.SEL, note: ObjC.id) {
 	b_wake(&c.backend)
 }
 
+// desktop_point turns a point on AppKit's screen into the plane `Output.pos`
+// uses.
+@(private)
+desktop_point :: proc(p: NS.Point) -> [2]i32 {
+	return {i32(f64(p.x)), i32(flip_y(f64(p.y), 0, primary_top()))}
+}
+
 // b_surface_position is where the window's top-left is, frame included, in
 // the same plane `Output.pos` uses. NSWindow.frame *is* the frame — title
 // bar and all — which is what the contract asks for.

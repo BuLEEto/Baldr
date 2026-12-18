@@ -35,6 +35,16 @@ version may break the API; every break is listed here.
 - `angle` on the painter's `draw_text`, for a chart's axis labels: text
   turned about where it starts. Off a right angle its glyphs are
   rasterised at twice the size, so a 45° label stays crisp.
+- `leaves_window` on `draggable`, and `drag_leaves` on `table` and
+  `icon_view`: a drag with no files can leave its window. Another window of
+  the app takes it as the same drag; let go outside on nothing, `on_drag_out`
+  hears a `Drop` with `nowhere`, and `desktop` where the platform knows the
+  place, so a tab can be torn off into a window of its own. Escape is never
+  `nowhere`. On Wayland the compositor has to say the button came up: where it
+  does not, the drag just ends. On Windows such a drag is not shown outside the
+  window, and cannot be dropped on another one yet. `examples/39_tear_off`
+  shows it all.
+- `on_middle_click` on `clickable`, as `button` has.
 
 ### Changed
 
@@ -67,6 +77,16 @@ version may break the API; every break is listed here.
 
 ### Fixed
 
+- On X11, Escape while a drag was outside the window ended it in the app only:
+  letting go still dropped the files on whatever was under the pointer.
+- On X11 and macOS a drag that left its window and came back could not be
+  dropped there.
+- On X11 the app stopped hearing clicks when the window a drag came from closed
+  as it was dropped.
+- On Windows a drag interrupted with the button still down (Alt+Tab) was
+  dropped where the pointer was. It is cancelled now.
+- An item being reordered inside a container that also takes its drops went to
+  the container when let go over itself, and the preview flickered.
 - In a wrapped `text_area` or `code_editor`, clicks, selections, Home, End,
   Up and Down went to the wrong place on the lines after an emoji made of
   several characters (a heart, a flag, a skin tone), a ligature or a composed

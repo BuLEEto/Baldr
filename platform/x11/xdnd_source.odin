@@ -35,6 +35,7 @@ Drag_Out :: struct {
 	dropped:  bool,    // XdndDrop sent; waiting for XdndFinished
 	items:    []platform.Clip_Item, // owned copy: the app's may not outlive the drag
 	types:    [dynamic]Atom,
+	at:       [2]i32, // where it was let go, on the root window
 }
 
 // Selection_Wait is a requested form whose bytes do not exist yet (files
@@ -136,8 +137,9 @@ drag_out_motion :: proc(x: ^X11, root_x, root_y: i16) {
 // drag_out_release is the button coming up: a drop where the target said it
 // would take one, and nothing anywhere else.
 @(private)
-drag_out_release :: proc(x: ^X11) {
+drag_out_release :: proc(x: ^X11, root_x, root_y: i16) {
 	if !x.drag.live || x.drag.dropped do return
+	x.drag.at = {i32(root_x), i32(root_y)}
 	api.ungrab_pointer(x.conn, CURRENT_TIME)
 	if x.drag.target != WINDOW_NONE && x.drag.accepted {
 		x.drag.dropped = true
@@ -149,8 +151,49 @@ drag_out_release :: proc(x: ^X11) {
 		drag_send(x, x.drag.target, x.atoms.xdnd_leave, {u32(x.drag.source), 0, 0, 0, 0})
 	}
 	debugf(x, "drag: let go over nothing that would take it")
+	drag_out_nowhere(x)
+}
+
+// drag_out_nowhere ends a drag that was let go where nothing took it.
+@(private = "file")
+drag_out_nowhere :: proc(x: ^X11) {
+	over: platform.Surface
+	if s := surface_of_window(x, x.drag.target); s != nil do over = s.id
+	push(x, platform.Ev_Drag_End{dropped = false, let_go = true, over = over, at = x.drag.at})
+	drag_out_clear(x)
+}
+
+// drag_surface_gone lets go of a window that is closing. One whose last tab
+// was dropped in another window closes before the target's XdndFinished
+// reaches it, and that is never sent again: the drag would stay live and take
+// every later button release for its own.
+@(private)
+drag_surface_gone :: proc(x: ^X11, s: ^Surface) {
+	if x.xdnd.surface == s do x.xdnd.surface = nil
+	if !x.drag.live || x.drag.source != s.window do return
+	if !x.drag.dropped {
+		drag_out_cancel(x)
+		return
+	}
+	push(x, platform.Ev_Drag_End{dropped = true, action = .Copy})
+	drag_out_clear(x)
+}
+
+// drag_out_cancel is Escape: whoever the drag is over hears it leave, and the
+// button coming up later drops nothing. False when no drag of ours is out, or
+// the drop is already the target's.
+@(private)
+drag_out_cancel :: proc(x: ^X11) -> bool {
+	if !x.drag.live || x.drag.dropped do return false
+	api.ungrab_pointer(x.conn, CURRENT_TIME)
+	if x.drag.target != WINDOW_NONE {
+		drag_send(x, x.drag.target, x.atoms.xdnd_leave, {u32(x.drag.source), 0, 0, 0, 0})
+	}
+	api.flush(x.conn)
+	debugf(x, "drag: cancelled")
 	push(x, platform.Ev_Drag_End{dropped = false})
 	drag_out_clear(x)
+	return true
 }
 
 // drag_out_message handles what a target sends back. True when it was ours.
@@ -165,7 +208,11 @@ drag_out_message :: proc(x: ^X11, e: ^Client_Message_Event) -> bool {
 		// Only now may the data go: until XdndFinished the target may still
 		// be asking for it.
 		debugf(x, "drag: the target finished (accepted %v)", e.data.data32[1] & 1 != 0)
-		push(x, platform.Ev_Drag_End{dropped = e.data.data32[1] & 1 != 0, action = .Copy})
+		if e.data.data32[1] & 1 == 0 {
+			drag_out_nowhere(x)
+			return true
+		}
+		push(x, platform.Ev_Drag_End{dropped = true, action = .Copy})
 		drag_out_clear(x)
 		return true
 	}

@@ -280,4 +280,240 @@ file_drag_between_two_windows_of_one_app :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(a.msgs), 0) // A's on_drag_out is for drops in other apps
 }
 
+// ---- a drag of the app's own that leaves the window (leaves_window)
+
+@(private = "file")
+Dnd_Ext_Tab_Msg :: union { Dnd_Ext_Out, Dnd_Ext_In }
+@(private = "file")
+Dnd_Ext_Out :: struct { tab: u64, nowhere: bool, desktop: Maybe([2]i32), files: int }
+@(private = "file")
+Dnd_Ext_In  :: struct { tab, by: u64, action: Drop_Action }
+
+// A strip of two tabs, `first` and the one after it, each dragged and dropped on.
+@(private = "file")
+tabs_window :: proc(ui: ^Ui(Dnd_Ext_Tab_Msg), first: u64, leaves := true, files: Files_Of = nil) -> (a, b: Node) {
+	set_viewport(&ui.tree, {400, 300})
+	begin_view(ui)
+	column(ui)
+	row(ui, gap = .sm, padding = .sm, key = 1)
+	out: [2]Node
+	for i in 0 ..< 2 {
+		id := first + u64(i)
+		n := row(ui, width = 100, height = 30, key = id)
+		text(ui, "Tab")
+		end(ui)
+		draggable(ui, n, "tab", tag = id, files = files, leaves_window = leaves,
+			on_drag_out = proc(e: Ev(Drop)) -> Dnd_Ext_Tab_Msg { return Dnd_Ext_Out{e.value.tag, e.value.nowhere, e.value.desktop, len(e.value.files)} })
+		drop_target(ui, n, proc(e: Ev(Drop)) -> Dnd_Ext_Tab_Msg { return Dnd_Ext_In{e.value.tag, e.tag, e.value.action} },
+			accepts = "tab", positions = {.Before, .After}, tag = id)
+		out[i] = n
+	}
+	end(ui)
+	end(ui)
+	end_view(ui)
+	frame(&ui.tree, {400, 300})
+	return out[0], out[1]
+}
+
+@(private = "file")
+middle_of :: proc(ui: ^Ui(Dnd_Ext_Tab_Msg), n: Node) -> [2]f32 {
+	d := node_get(&ui.tree, n)
+	return {d.abs.x + d.abs.w / 2, d.abs.y + d.abs.h / 2}
+}
+
+@(private = "file")
+tabs_open :: proc(ui: ^Ui(Dnd_Ext_Tab_Msg), fake: ^Fake_Dnd, surface: u32) {
+	ui_init(ui)
+	ui.dnd = {user = fake, surface = surface, start = fake_start, accept = fake_accept, receive = fake_receive, finish = fake_finish}
+	ui.pointer.press_serial = 42
+}
+
+// carried_out presses on `n` and takes it past the window's right edge.
+@(private = "file")
+carried_out :: proc(ui: ^Ui(Dnd_Ext_Tab_Msg), n: Node) {
+	at := middle_of(ui, n)
+	pointer_button(ui, .Left, true, at)
+	pointer_move(ui, at + {20, 0})
+	pointer_move(ui, {440, 150})
+}
+
+// With no files it is handed over all the same, under the one form only this
+// app knows. Released on nothing, the source hears where;
+// cancelled, or let go back over this window, it hears nothing.
+@(test)
+a_tab_dragged_out_is_let_go_on_the_desktop :: proc(t: ^testing.T) {
+	ui: Ui(Dnd_Ext_Tab_Msg)
+	fake: Fake_Dnd
+	defer delete(fake.accepts)
+	tabs_open(&ui, &fake, 1)
+	defer ui_destroy(&ui)
+	a, b := tabs_window(&ui, 1)
+	carried_out(&ui, a)
+	testing.expect(t, ui.drag.compositor, "past the edge, the desktop carries it")
+	testing.expect(t, fake.started == 1 && fake.items == 1 && fake.uris == "", "one form, and no files")
+	testing.expect(t, drag_ext_end(&ui, false, let_go = true, at = [2]i32{900, 400}))
+	testing.expect_value(t, len(ui.msgs), 1)
+	if len(ui.msgs) == 1 do testing.expect_value(t, ui.msgs[0], Dnd_Ext_Tab_Msg(Dnd_Ext_Out{tab = 1, nowhere = true, desktop = [2]i32{900, 400}}))
+	testing.expect(t, !ui.drag.active, "and it is over")
+	pointer_button(&ui, .Left, false, {440, 150})
+	clear(&ui.msgs)
+
+	a, b = tabs_window(&ui, 1)
+	carried_out(&ui, a)
+	testing.expect(t, ui.drag.compositor)
+	drag_ext_end(&ui, false) // Escape, or a desktop that cannot say
+	testing.expect_value(t, len(ui.msgs), 0)
+	pointer_button(&ui, .Left, false, {440, 150})
+
+	// Back in over the strip it lands as a reorder, and the desktop is told
+	// first that it would: nothing lets a drop land unannounced.
+	a, b = tabs_window(&ui, 1)
+	carried_out(&ui, a)
+	clear(&fake.accepts)
+	drag_ext_enter(&ui, {390, 290}, false)
+	testing.expect(t, len(fake.accepts) == 1 && !fake.accepts[0], "nothing takes it there")
+	drag_ext_motion(&ui, middle_of(&ui, b))
+	testing.expect(t, len(fake.accepts) == 2 && fake.accepts[1], "the other tab would")
+	testing.expect(t, drag_ext_drop(&ui, middle_of(&ui, b)))
+	testing.expect_value(t, len(ui.msgs), 1)
+	if len(ui.msgs) == 1 do testing.expect_value(t, ui.msgs[0], Dnd_Ext_Tab_Msg(Dnd_Ext_In{tab = 1, by = 2}))
+	drag_ext_end(&ui, true)
+	pointer_button(&ui, .Left, false, {440, 150})
+	clear(&ui.msgs)
+
+	// The tabs part for it there as they do within the window, so it is over
+	// itself when it is let go: the slot it shows in is taken too. Out again,
+	// it goes back to its own place.
+	a, b = tabs_window(&ui, 1)
+	carried_out(&ui, a)
+	over := middle_of(&ui, b) + {20, 0}
+	drag_ext_enter(&ui, over, false)
+	frame(&ui.tree, {400, 300})
+	testing.expect(t, ui.drag.previewing && node_first(&ui.tree, node_parent(&ui.tree, a)) == b, "fixture: it shows after the other")
+	clear(&fake.accepts)
+	drag_ext_motion(&ui, over + {1, 0})
+	testing.expect(t, ui.drag.target == NODE_NONE && len(fake.accepts) == 1 && fake.accepts[0], "over itself, in the slot: still taken")
+	drag_ext_leave(&ui)
+	testing.expect(t, node_first(&ui.tree, node_parent(&ui.tree, a)) == a, "outside again: home")
+	drag_ext_enter(&ui, over, false)
+	frame(&ui.tree, {400, 300})
+	drag_ext_motion(&ui, over + {1, 0})
+	testing.expect(t, drag_ext_drop(&ui, over + {1, 0}))
+	testing.expect_value(t, len(ui.msgs), 1)
+	if len(ui.msgs) == 1 do testing.expect_value(t, ui.msgs[0], Dnd_Ext_Tab_Msg(Dnd_Ext_In{tab = 1, by = 2}))
+}
+
+// Another window of the app takes it as the drag it is, and the window it
+// came from is not told it went nowhere.
+@(test)
+a_tab_dragged_to_another_windows_strip :: proc(t: ^testing.T) {
+	a, b: Ui(Dnd_Ext_Tab_Msg)
+	fa, fb: Fake_Dnd
+	defer delete(fa.accepts)
+	defer delete(fb.accepts)
+	tabs_open(&a, &fa, 1)
+	defer ui_destroy(&a)
+	tabs_open(&b, &fb, 2)
+	defer ui_destroy(&b)
+	tab, _ := tabs_window(&a, 1)
+	other, _ := tabs_window(&b, 11)
+	carried_out(&a, tab)
+	testing.expect(t, a.drag.compositor, "fixture: it left the first window")
+	testing.expect(t, drag_sibling_enter(&b, &a, {390, 290}))
+	testing.expect(t, drag_ext_motion(&b, middle_of(&b, other)))
+	testing.expect(t, drag_ext_drop(&b, middle_of(&b, other), from = &a))
+	testing.expect_value(t, len(b.msgs), 1)
+	if len(b.msgs) == 1 do testing.expect_value(t, b.msgs[0], Dnd_Ext_Tab_Msg(Dnd_Ext_In{tab = 1, by = 11}))
+	testing.expect(t, fb.finished == 1 && fb.accepted)
+	drag_ext_end(&a, true)
+	testing.expect_value(t, len(a.msgs), 0)
+}
+
+// Without leaves_window a drag with no files stays in the window, released
+// outside it or not. With files as well, letting go on nothing says so and
+// names no files: they went nowhere. A source of files alone hears only of
+// a drop, as it always has.
+@(test)
+only_a_source_that_leaves_hears_nowhere :: proc(t: ^testing.T) {
+	ui: Ui(Dnd_Ext_Tab_Msg)
+	fake: Fake_Dnd
+	defer delete(fake.accepts)
+	tabs_open(&ui, &fake, 1)
+	defer ui_destroy(&ui)
+	a, _ := tabs_window(&ui, 1, leaves = false)
+	carried_out(&ui, a)
+	testing.expect(t, ui.drag.active && !ui.drag.compositor && fake.started == 0)
+	pointer_button(&ui, .Left, false, {440, 150})
+	testing.expect_value(t, len(ui.msgs), 0)
+	drag_end(&ui)
+
+	a, _ = tabs_window(&ui, 1, leaves = false, files = row_files)
+	carried_out(&ui, a)
+	testing.expect(t, ui.drag.compositor && fake.items == 4)
+	drag_ext_end(&ui, false, let_go = true)
+	testing.expect_value(t, len(ui.msgs), 0)
+	pointer_button(&ui, .Left, false, {440, 150})
+
+	a, _ = tabs_window(&ui, 1, files = row_files)
+	carried_out(&ui, a)
+	testing.expect(t, ui.drag.compositor && fake.items == 5, "its files, and the form that is only ours")
+	drag_ext_end(&ui, false, let_go = true)
+	testing.expect_value(t, len(ui.msgs), 1)
+	if len(ui.msgs) == 1 do testing.expect_value(t, ui.msgs[0], Dnd_Ext_Tab_Msg(Dnd_Ext_Out{tab = 1, nowhere = true}))
+}
+
+// A platform that does not carry drags is asked once, not on every move, and
+// the release outside the window is heard here. Before it leaves, the tab has
+// been along the strip: the place it last had there is not where it lands.
+@(test)
+where_drags_are_not_carried_a_release_outside_is_nowhere :: proc(t: ^testing.T) {
+	ui: Ui(Dnd_Ext_Tab_Msg)
+	fake: Fake_Dnd
+	defer delete(fake.accepts)
+	tabs_open(&ui, &fake, 1)
+	defer ui_destroy(&ui)
+	ui.pointer.press_serial = 0 // the fake refuses it
+	a, b := tabs_window(&ui, 1)
+	at := middle_of(&ui, a)
+	pointer_button(&ui, .Left, true, at)
+	pointer_move(&ui, at + {20, 0})
+	over := middle_of(&ui, b)
+	pointer_move(&ui, over + {20, 0})
+	testing.expect(t, ui.drag.previewing, "fixture: it has been along the strip")
+	pointer_move(&ui, {440, 150})
+	pointer_move(&ui, {450, 160})
+	testing.expect_value(t, fake.started, 1)
+	testing.expect(t, ui.drag.active && !ui.drag.compositor)
+	pointer_button(&ui, .Left, false, {450, 160})
+	testing.expect_value(t, len(ui.msgs), 1)
+	if len(ui.msgs) == 1 do testing.expect_value(t, ui.msgs[0], Dnd_Ext_Tab_Msg(Dnd_Ext_Out{tab = 1, nowhere = true}))
+	testing.expect(t, !ui.drag.active)
+}
+
+// Items that reorder inside a container that takes the same drops: over the
+// faded item in the slot it proposes, letting go lands it there, not in the
+// container.
+@(test)
+a_reorder_inside_a_container_that_takes_drops :: proc(t: ^testing.T) {
+	ui: Ui(Dnd_Ext_Tab_Msg)
+	fake: Fake_Dnd
+	defer delete(fake.accepts)
+	tabs_open(&ui, &fake, 1)
+	defer ui_destroy(&ui)
+	a, b := tabs_window(&ui, 1)
+	strip := node_parent(&ui.tree, a)
+	drop_target(&ui, strip, proc(e: Ev(Drop)) -> Dnd_Ext_Tab_Msg { return Dnd_Ext_In{e.value.tag, 99, e.value.action} }, accepts = "tab")
+	at, over := middle_of(&ui, a), middle_of(&ui, b) + {20, 0}
+	pointer_button(&ui, .Left, true, at)
+	pointer_move(&ui, at + {20, 0})
+	pointer_move(&ui, over)
+	frame(&ui.tree, {400, 300}) // the item has slid under the pointer
+	testing.expect(t, ui.drag.previewing && drag_source_of(&ui, hit_test(&ui.tree, over)) == a, "fixture: over the item itself")
+	pointer_move(&ui, over + {1, 0})
+	testing.expect(t, ui.drag.previewing, "it stays in the slot")
+	pointer_button(&ui, .Left, false, over + {1, 0})
+	testing.expect_value(t, len(ui.msgs), 1)
+	if len(ui.msgs) == 1 do testing.expect_value(t, ui.msgs[0], Dnd_Ext_Tab_Msg(Dnd_Ext_In{tab = 1, by = 2}))
+}
+
 } // when ODIN_TEST

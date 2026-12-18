@@ -24,6 +24,14 @@ package baldr
 // text/uri-list, so it can be dropped in a file manager or a terminal;
 // another app's drag over the window is a drag of kind "files" that a
 // `drop_target(accepts = "files")` receives with the paths in Drop.files.
+//
+// Across the app's own windows: a source with `leaves_window` goes over the
+// window's edge with no files to its name. Another window of the app takes it
+// as a drag of the same kind and tag, and let go on nothing it is an
+// `on_drag_out` whose Drop says `nowhere`: a tab torn off into a new window.
+//
+//	baldr.draggable(ui, tab, "tab", tag = id, leaves_window = true,
+//		on_drag_out = proc(e: baldr.Ev(baldr.Drop)) -> Msg { return Tear_Off{tab = e.value.tag, at = e.value.desktop} })
 
 import "base:runtime"
 import "core:fmt"
@@ -57,6 +65,13 @@ Drop :: struct {
 	// the target's own drop point). Carried in the message because
 	// `Ui.context_pos` is shared and the next event may overwrite it first.
 	at:         [2]f32,
+	// For `on_drag_out`, from a source that `leaves_window`: it was let go
+	// outside the window and nothing took it. Escape is never this.
+	nowhere:    bool,
+	// …and where that was, in the desktop's coordinates, which is what
+	// `Surface_Desc.position` takes for a window opened there. nil where the
+	// desktop does not say: Wayland and, for now, Windows.
+	desktop:    Maybe([2]i32),
 }
 
 // Drag_Over is a drag passing over a target that asked to hear about it:
@@ -139,6 +154,7 @@ Drag_Source :: struct {
 	count: int,
 	files: Files_Of, // the paths; nil (and no files_out) = the drag stays inside the window
 	files_out: Files_Out, // the paths for a drag that *leaves*, made as it goes
+	leaves: bool,   // it may leave the window with no files (leaves_window)
 	user:  rawptr,
 }
 
@@ -155,6 +171,7 @@ Grid_Drag :: struct {
 	accepts: string, // owned; used when the view has an on_drop
 	files:   Files_Of,
 	files_out: Files_Out,
+	leaves:  bool,
 	user:    rawptr,
 }
 
@@ -175,7 +192,7 @@ owned_set :: proc(t: ^Tree, dst: ^string, v: string) {
 // grid_drag_register stores a table's / icon view's drag setup (called by
 // their builders); grid_row_dnd applies it to each row or tile.
 @(private)
-grid_drag_register :: proc(ui: ^Ui($Msg), view: Node, kind: string, on_drop: Handler(Msg, Drop), accepts: string, files: Files_Of = nil, user: rawptr = nil, files_out: Files_Out = nil) {
+grid_drag_register :: proc(ui: ^Ui($Msg), view: Node, kind: string, on_drop: Handler(Msg, Drop), accepts: string, files: Files_Of = nil, user: rawptr = nil, files_out: Files_Out = nil, leaves := false) {
 	t := &ui.tree
 	if kind == "" && !handler_live(on_drop) {
 		if gd, ok := &ui.grid_drags[view]; ok {
@@ -193,7 +210,7 @@ grid_drag_register :: proc(ui: ^Ui($Msg), view: Node, kind: string, on_drop: Han
 	}
 	owned_set(t, &gd.kind, kind)
 	owned_set(t, &gd.accepts, accepts)
-	gd.files, gd.user, gd.files_out = files, user, files_out
+	gd.files, gd.user, gd.files_out, gd.leaves = files, user, files_out, leaves
 	if handler_live(on_drop) {
 		drop_target(ui, view, on_drop, accepts = accepts, positions = {.On}) // the view itself: its empty space drops into the folder it shows
 	} else {
@@ -241,7 +258,7 @@ grid_row_dnd :: proc(ui: ^Ui($Msg), view, row: Node, index: int, sel: ^Selection
 	if gd.kind != "" {
 		count := 1
 		if sel != nil && selection_contains(sel, index) do count = max(selection_count(sel), 1)
-		drag_register(ui, row, gd.kind, tag = u64(index), count = count, files = gd.files, user = gd.user, files_out = gd.files_out)
+		drag_register(ui, row, gd.kind, tag = u64(index), count = count, files = gd.files, user = gd.user, files_out = gd.files_out, leaves = gd.leaves)
 	}
 	if h, has := ui.on_drop[view]; has do drop_target(ui, row, h, accepts = gd.accepts, positions = {.On})
 	// Spring-loading on the rows the view builds for itself, which the app
@@ -299,6 +316,8 @@ Drag_State :: struct {
 	paths:       []string,
 	files_out:   Files_Out, // …or these, when it has a different answer for leaving
 	files_user:  rawptr,
+	leaves:      bool,    // it may leave with no files (leaves_window)
+	refused:     bool,    // the platform would not carry it: it stays in the window, and is not asked about again
 	sibling:     bool,    // external, but another window of this app's drag: dropped as an in-app drag is (drag_sibling_enter)
 	receiving:   bool,    // another app's, released: waiting for its data (drag_ext_data)
 	drop_pos:    [2]f32,  // …where it was released, and how
@@ -338,22 +357,32 @@ DRAG_SOURCE_OPACITY :: f32(0.35) // the source while dragged: the faded "here it
 // `on_drag_out` hears when a drag carrying `files` left the window and
 // was dropped in another app: a Drop with the action that app took (a
 // Move means the files are gone from here).
+//
+// `leaves_window` (`drag_leaves` on a table or an icon view) lets a drag with
+// no files leave too. Over another window of the app it is this drag, dropped
+// on that window's `drop_target` with this kind and tag; no other program
+// takes it. Let go anywhere else outside this window, `on_drag_out` hears a
+// Drop with `nowhere`, for the app to open a window for it. Cancelling it, or
+// letting go back over this window, says nothing. `nowhere` waits for the
+// desktop to say the button came up, which some Wayland desktops do not, and
+// the keyboard cannot drag out of a window: give the app a command for it as
+// well ("Move to New Window").
 draggable :: proc(ui: ^Ui($Msg), n: Node, kind: string, tag: u64 = 0, count: int = 1, files: Files_Of = nil, user: rawptr = nil,
-	on_drag_out: Handler(Msg, Drop) = nil, files_out: Files_Out = nil) {
+	on_drag_out: Handler(Msg, Drop) = nil, files_out: Files_Out = nil, leaves_window := false) {
 	t := &ui.tree
 	d := node_get(t, n)
 	if d == nil do return
 	d.flags += {.Focusable}
 	if d.access.role == .None do d.access.role = .Generic
 	if len(d.access.name) == 0 do set_name(t, n, node_label(t, n))
-	drag_register(ui, n, kind, tag, count, files, user, files_out)
+	drag_register(ui, n, kind, tag, count, files, user, files_out, leaves_window)
 	if handler_live(on_drag_out) { ui.on_drag_out[n] = on_drag_out } else { delete_key(&ui.on_drag_out, n) }
 }
 
 // drag_register records the source without touching focus (rows of the
 // one-Tab-stop views).
 @(private)
-drag_register :: proc(ui: ^Ui($Msg), n: Node, kind: string, tag: u64 = 0, count: int = 1, files: Files_Of = nil, user: rawptr = nil, files_out: Files_Out = nil) {
+drag_register :: proc(ui: ^Ui($Msg), n: Node, kind: string, tag: u64 = 0, count: int = 1, files: Files_Of = nil, user: rawptr = nil, files_out: Files_Out = nil, leaves := false) {
 	t := &ui.tree
 	if node_get(t, n) == nil do return
 	ds := &ui.drags[n]
@@ -363,7 +392,7 @@ drag_register :: proc(ui: ^Ui($Msg), n: Node, kind: string, tag: u64 = 0, count:
 	}
 	owned_set(t, &ds.kind, kind)
 	ds.tag, ds.count = tag, max(count, 1)
-	ds.files, ds.user, ds.files_out = files, user, files_out
+	ds.files, ds.user, ds.files_out, ds.leaves = files, user, files_out, leaves
 }
 
 // drop_target makes `n` accept drops of `accepts` kind ("" = any) at
@@ -498,17 +527,23 @@ drag_pointer_move :: proc(ui: ^Ui($Msg), pos: [2]f32) -> (consumed, changed: boo
 	ui.drag.pos = pos
 	drag_rest_moved(ui, pos)
 	drag_move_ghost(ui)
-	// Past the window's edge with files: the compositor takes the drag
+	// Past the window's edge, the compositor takes a drag that can leave
 	// (the implicit grab keeps pointer events coming here, so no leave
 	// event marks the moment — the position does).
-	vp := t.viewport
-	if !ui.drag.compositor && ui.drag.files != nil && (pos.x < 0 || pos.y < 0 || (vp.x > 0 && pos.x > vp.x) || (vp.y > 0 && pos.y > vp.y)) {
+	if outside_window(t, pos) {
 		if drag_leave_window(ui) do return true, true
+		if ui.drag.leaves do drag_preview_restore(ui)
 	}
 	target, position := drop_target_at(ui, pos)
 	drag_over_tell(ui, target, pos)
 	drag_set_target(ui, target, position)
 	return true, true
+}
+
+@(private)
+outside_window :: proc(t: ^Tree, pos: [2]f32) -> bool {
+	vp := t.viewport
+	return pos.x < 0 || pos.y < 0 || (vp.x > 0 && pos.x > vp.x) || (vp.y > 0 && pos.y > vp.y)
 }
 
 // drag_over_tell sends Drag_Over to the target under the pointer, every
@@ -563,7 +598,7 @@ drag_begin :: proc(ui: ^Ui($Msg), src: Node, keyboard: bool) -> bool {
 		source = src, kind = strings.clone(ds.kind, t.allocator), tag = ds.tag, count = ds.count,
 		name = strings.clone(node_label(t, src), t.allocator), icon = node_icon(t, src),
 		active = true, keyboard = keyboard, start = ui.drag.start, pos = ui.drag.pos, target = NODE_NONE,
-		files = ds.files, files_user = ds.user, files_out = ds.files_out,
+		files = ds.files, files_user = ds.user, files_out = ds.files_out, leaves = ds.leaves,
 	}
 	if use, has := node_theme_icon(t, src); has {
 		ui.drag.theme_icon = strings.clone(use.name, t.allocator)
@@ -755,6 +790,9 @@ drag_clear_strings :: proc(ui: ^Ui($Msg)) {
 drop_target_at :: proc(ui: ^Ui($Msg), pos: [2]f32) -> (target: Node, position: Drop_Position) {
 	t := &ui.tree
 	for cur := hit_test(t, pos); cur != NODE_NONE; {
+		// Over the faded source in the slot it proposes: that slot, not a
+		// container round it that takes drops too (drag_preview_update).
+		if cur == ui.drag.source && ui.drag.previewing do return NODE_NONE, .On
 		if dt, ok := t.drops[cur]; ok && cur != ui.drag.source && (dt.accepts == "" || dt.accepts == ui.drag.kind) {
 			// on_place makes a placed icon view a target for its own items
 			// with no on_drop: moving an icon about is not a drop
@@ -821,16 +859,29 @@ drag_release :: proc(ui: ^Ui($Msg), pos: [2]f32) -> bool {
 	}
 	if !ui.drag.active || ui.drag.keyboard do return false
 	if ui.drag.returning do return true
-	target, position := drop_target_at(ui, pos)
-	if target == NODE_NONE && ui.drag.previewing { // over the faded source or a gap: the previewed slot is the drop
-		target, position = ui.drag.slot_target, ui.drag.slot_position
+	// Still ours outside the window: this platform does not carry drags, so
+	// the release is heard here.
+	if ui.drag.leaves && outside_window(&ui.tree, pos) {
+		drag_out_nowhere(ui, nil)
+		drag_finish(ui, dropped = false)
+		return true
 	}
+	target, position := drag_landing(ui, pos)
 	if target == NODE_NONE {
 		drag_cancel(ui)
 		return true
 	}
 	drag_drop(ui, target, position, ui.pointer.mods, drop_action_of_mods(ui.pointer.mods), pos)
 	return true
+}
+
+// drag_landing is what a release at `pos` drops on: the target there, or,
+// over the faded source or a gap, the slot being previewed.
+@(private)
+drag_landing :: proc(ui: ^Ui($Msg), pos: [2]f32) -> (target: Node, position: Drop_Position) {
+	target, position = drop_target_at(ui, pos)
+	if target == NODE_NONE && ui.drag.previewing do return ui.drag.slot_target, ui.drag.slot_position
+	return
 }
 
 // drop_point: where a drop without a pointer landed — on its target, a
@@ -901,36 +952,52 @@ drag_drop :: proc(ui: ^Ui($Msg), target: Node, position: Drop_Position, mods: Mo
 
 // ---------------------------------------------------------------- across apps
 
-// drag_leave_window: a pointer drag with files leaves the window: the
-// compositor takes it over with the paths as text/uri-list (and plain
-// text). True when it did; the drag stays active and comes back through
-// drag_ext_* if the pointer returns, or ends with drag_ext_end.
+// drag_leave_window: a pointer drag leaves the window: the compositor takes
+// it over, with its files as text/uri-list (and plain text), and under a
+// form only this app knows where it `leaves` without needing any. True when
+// it did; the drag stays active and comes back through drag_ext_* if the
+// pointer returns, or ends with drag_ext_end. Refused once, it stays in the
+// window: asking again on every move would ask the source for its files, and
+// draw its picture, each time.
 //
 // The source is asked `files_out` if it gave one, and `files` otherwise. A
 // `files_out` that hands back a promise has its paths written into the other
 // program only once it says the files are there (dnd_files.odin).
 drag_leave_window :: proc(ui: ^Ui($Msg)) -> bool {
 	dg := &ui.drag
-	if !dg.active || dg.keyboard || dg.external || dg.compositor || dg.returning || ui.dnd.start == nil do return false
+	if !dg.active || dg.keyboard || dg.external || dg.compositor || dg.refused || dg.returning || ui.dnd.start == nil do return false
 	paths, wait := drag_paths_out(dg)
-	if len(paths) == 0 do return false
-	items := clip_files_items(paths) if wait == nil else clip_files_waiting(paths, wait)
+	if len(paths) == 0 && !dg.leaves do return false
+	files: []Clip_Item
+	if len(paths) > 0 do files = clip_files_items(paths) if wait == nil else clip_files_waiting(paths, wait)
+	items := make([dynamic]Clip_Item, 0, len(files) + 1, context.temp_allocator)
+	append(&items, ..files)
+	if dg.leaves do append(&items, Clip_Item{mime = platform.MIME_DRAG_OWN, data = DRAG_OWN_DATA}) // last: a program that takes files takes those
 	// The picture goes with it: outside the window the desktop draws what the
 	// drag carries. The frame's memory; the backend copies what it keeps.
 	pic, _ := drag_picture_make(&ui.tree, dg, ui.surface.scale, context.temp_allocator)
-	ok := ui.dnd.start(ui.dnd.user, ui.dnd.surface, items, ui.pointer.press_serial, pic)
+	ok := ui.dnd.start(ui.dnd.user, ui.dnd.surface, items[:], ui.pointer.press_serial, pic)
 	// The platform took references of its own for the forms it kept, so
 	// ours go back whether it took the drag or not: a refused drag frees
 	// them here and a live one when its last reader is done.
-	if wait != nil do clip_files_waiting_release(items)
-	if !ok do return false
+	if wait != nil do clip_files_waiting_release(files)
+	if !ok {
+		dg.refused = true
+		return false
+	}
 	dg.compositor = true
+	drag_preview_restore(ui) // outside, it is not being put anywhere in here
 	// The ghost is built by end_view, so the view must be rebuilt for it to
 	// go; the caller only sets needs_frame, and a frame with no rebuild would
 	// leave the ghost stuck at the window's edge.
 	ask_rebuild(ui)
 	return true
 }
+
+// DRAG_OWN_DATA is the body of MIME_DRAG_OWN. Nothing reads it, and it says
+// nothing of what is dragged; macOS drops a form with no bytes.
+@(private, rodata)
+DRAG_OWN_DATA := []u8{'1'}
 
 // drag_paths_out: what a drag leaving the window carries, from whichever
 // callback the source gave. Nothing (and no promise) when it gave neither.
@@ -1011,7 +1078,11 @@ drag_ext_motion :: proc(ui: ^Ui($Msg), pos: [2]f32) -> bool {
 	target, position := drop_target_at(ui, pos)
 	was := ui.drag.target
 	drag_set_target(ui, target, position)
-	if ui.drag.external && ui.dnd.accept != nil && (target != was || was == NODE_NONE) do ui.dnd.accept(ui.dnd.user, target != NODE_NONE)
+	// Ours back over its own window too: no platform lets a drop land where
+	// nobody has said it would.
+	if (ui.drag.external || ui.drag.compositor) && ui.dnd.accept != nil && (target != was || target == NODE_NONE) {
+		ui.dnd.accept(ui.dnd.user, target != NODE_NONE || ui.drag.previewing) // …or in the slot being previewed (drag_landing)
+	}
 	return true
 }
 
@@ -1022,6 +1093,7 @@ drag_ext_leave :: proc(ui: ^Ui($Msg)) -> bool {
 	if !ui.drag.active do return false
 	if ui.drag.external do return drag_finish(ui, dropped = false)
 	drag_set_target(ui, NODE_NONE, .On)
+	drag_preview_restore(ui)
 	return true
 }
 
@@ -1033,7 +1105,7 @@ drag_ext_leave :: proc(ui: ^Ui($Msg)) -> bool {
 // waits for them meanwhile.
 drag_ext_drop :: proc(ui: ^Ui($Msg), pos: [2]f32, action: Drop_Action = .Default, mods: Mods = {}, from: ^Ui(Msg) = nil) -> bool {
 	if !ui.drag.active || ui.drag.receiving do return false
-	target, position := drop_target_at(ui, pos)
+	target, position := drag_landing(ui, pos)
 	accepted := false
 	switch {
 	case ui.drag.external && !ui.drag.sibling:
@@ -1082,15 +1154,27 @@ drag_ext_data :: proc(ui: ^Ui($Msg), data: []u8, ok: bool) -> bool {
 	return true
 }
 
-// drag_ext_end: our drag that the compositor held ended elsewhere.
-drag_ext_end :: proc(ui: ^Ui($Msg), dropped: bool, action: Drop_Action = .Default) -> bool {
+// drag_ext_end: our drag that the compositor held ended elsewhere: dropped
+// in another app, cancelled, or (`let_go`) released outside this window where
+// nothing took it, at `at` on the desktop if that is known.
+drag_ext_end :: proc(ui: ^Ui($Msg), dropped: bool, action: Drop_Action = .Default, let_go := false, at: Maybe([2]i32) = nil) -> bool {
 	if ui.drag.active && ui.drag.sibling do return drag_finish(ui, dropped = false) // the drag it stood for ended elsewhere
 	if !ui.drag.active || !ui.drag.compositor do return false
 	if dropped && ui.drag_out != nil { // the source hears where its files went and what the other app did
 		files, _ := drag_paths_out(&ui.drag) // the ones that left: the same answer, which the source is happy to give twice
 		handler_deliver(ui.drag_out, Drop{kind = strings.clone(ui.drag.kind, context.temp_allocator), tag = ui.drag.tag, count = ui.drag.count, source = ui.drag.source, files = files, action = action}, ui.drag.tag, &ui.msgs)
 	}
+	if !dropped && let_go do drag_out_nowhere(ui, at)
 	return drag_finish(ui, dropped = dropped)
+}
+
+// drag_out_nowhere tells the source of a drag that `leaves` that it was let
+// go outside the window on nothing. Files a drag carried are not in the Drop:
+// they went nowhere.
+@(private)
+drag_out_nowhere :: proc(ui: ^Ui($Msg), at: Maybe([2]i32)) {
+	if !ui.drag.leaves || ui.drag_out == nil do return
+	handler_deliver(ui.drag_out, Drop{kind = strings.clone(ui.drag.kind, context.temp_allocator), tag = ui.drag.tag, count = ui.drag.count, source = ui.drag.source, mods = ui.pointer.mods, nowhere = true, desktop = at}, ui.drag.tag, &ui.msgs)
 }
 
 // drag_end cancels or finishes a drag: the ghost leaves, feedback clears,
