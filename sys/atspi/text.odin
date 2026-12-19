@@ -366,6 +366,7 @@ edit_iface :: proc(b: ^Bridge, call: ^dbus.Message, id: u64) -> bool {
 		}
 		from, to := arg(call, 0), arg(call, 1)
 		if to < 0 do to = n
+		from, to = min(from, to), max(from, to)
 		dbus.reply(b.conn, call, {edit(b, id, byte_at(s, from), byte_at(s, to), "")})
 	case "SetTextContents":
 		if !editable {
@@ -375,7 +376,7 @@ edit_iface :: proc(b: ^Bridge, call: ^dbus.Message, id: u64) -> bool {
 		dbus.reply(b.conn, call, {edit(b, id, 0, len(s), text_arg(call, 0))})
 	case "CopyText", "CutText", "PasteText":
 		if b.provider.clip == nil {
-			dbus.reply(b.conn, call, {false})
+			if call.member == "CopyText" { dbus.reply(b.conn, call) } else { dbus.reply(b.conn, call, {false}) }
 			return true
 		}
 		// Cut and copy take a range, which the toolkit's own action reads
@@ -397,7 +398,8 @@ edit_iface :: proc(b: ^Bridge, call: ^dbus.Message, id: u64) -> bool {
 			dbus.reply(b.conn, call, {false})
 			return true
 		}
-		dbus.reply(b.conn, call, {b.provider.clip(b.provider.user, id, act)})
+		done := b.provider.clip(b.provider.user, id, act)
+		if act == .Copy { dbus.reply(b.conn, call) } else { dbus.reply(b.conn, call, {done}) } // CopyText returns nothing
 	case:
 		return false
 	}

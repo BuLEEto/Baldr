@@ -91,6 +91,8 @@ version may break the API; every break is listed here.
   one picked for the wallpaper.
 - A surface that stops measuring its backdrop and starts again gets a new map;
   it went on using the old one.
+- On Linux a screen reader or a dictation tool can type into a field or an
+  editor, and cut, copy and paste in it. The calls were never answered.
 - What a message points into is there when `update` reads it. It could be freed
   first: a rename committed by clicking away to another page could reach the app
   as garbage, as could a paste asked for from a button or a menu, a refused

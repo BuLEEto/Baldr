@@ -186,6 +186,7 @@ on_call :: proc(conn: ^dbus.Connection, call: ^dbus.Message, user: rawptr) -> bo
 	case IFACE_COMPONENT:   return component(b, call, id)
 	case IFACE_APPLICATION: return application(b, call, id)
 	case IFACE_TEXT:        return text_iface(b, call, id)
+	case IFACE_EDIT_TEXT:   return edit_iface(b, call, id)
 	case IFACE_VALUE:       return value_iface(b, call, id)
 	case IFACE_ACTION:      return action_iface(b, call, id)
 	case IFACE_SELECTION:   return selection_iface(b, call, id)
@@ -269,6 +270,7 @@ interfaces_of :: proc(id: u64, n: Node) -> dbus.Value {
 	append(&items, IFACE_ACCESSIBLE, IFACE_COMPONENT)
 	if id == APP_ID do append(&items, IFACE_APPLICATION)
 	if n.has_text do append(&items, IFACE_TEXT)
+	if n.has_text && n.editable do append(&items, IFACE_EDIT_TEXT)
 	if n.has_value do append(&items, IFACE_VALUE)
 	if n.has_action do append(&items, IFACE_ACTION)
 	if n.has_selection do append(&items, IFACE_SELECTION)
@@ -519,6 +521,7 @@ introspect_xml :: proc(id: u64, n: Node) -> string {
 	}
 	if id == APP_ID do fmt.sbprintf(&b, "  <interface name=%q/>\n", IFACE_APPLICATION)
 	if n.has_text do fmt.sbprintf(&b, "  <interface name=%q/>\n", IFACE_TEXT)
+	if n.has_text && n.editable do fmt.sbprintf(&b, "  <interface name=%q/>\n", IFACE_EDIT_TEXT)
 	if n.has_value do fmt.sbprintf(&b, "  <interface name=%q/>\n", IFACE_VALUE)
 	if n.has_action do fmt.sbprintf(&b, "  <interface name=%q/>\n", IFACE_ACTION)
 	if n.has_selection do fmt.sbprintf(&b, "  <interface name=%q/>\n", IFACE_SELECTION)
