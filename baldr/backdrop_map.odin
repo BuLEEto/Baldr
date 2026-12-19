@@ -44,6 +44,7 @@ Backdrop_Map :: struct {
 Legible_Want :: struct {
 	preferred: Color,
 	contrast:  f32,
+	map_only:  bool, // with no map, `preferred` in the halo that always reads, not the surface's one range
 }
 
 // legible_over makes a node pick its own ink and halo from what is measured
@@ -55,10 +56,7 @@ Legible_Want :: struct {
 // icon node, not its row, as with `set_glow`. With no map the node uses the
 // surface-wide range, and with no backdrop at all it keeps `preferred`.
 legible_over :: proc(ui: ^Ui($Msg), n: Node, preferred: Color, contrast: f32 = GLASS_TEXT_CONTRAST) {
-	t := &ui.tree
-	if node_get(t, n) == nil do return
-	t.legibles[n] = Legible_Want{preferred = preferred, contrast = contrast}
-	legible_apply(t, n, t.legibles[n])
+	legible_ask(&ui.tree, n, {preferred = preferred, contrast = contrast})
 }
 
 // backdrop_range_in is how bright what lies behind one rectangle of this
@@ -79,13 +77,28 @@ backdrop_range_in :: proc(ui: ^Ui($Msg), rect: Rect) -> (bd: Backdrop_Range, ok:
 //
 // False on a compositor that does not offer it, on a surface that did not
 // ask, and before the first map; everything here then falls back to the
-// surface's one range, so an app rarely needs to look.
+// surface's one range, so an app rarely needs to look. The view is built
+// again when the answer changes.
 backdrop_mapped :: proc(ui: ^Ui($Msg)) -> bool {
-	m := &ui.tree.backdrop_map
-	return m.columns > 0 && m.rows > 0 && len(m.lum) > 0
+	return tree_mapped(&ui.tree)
 }
 
 // ---------------------------------------------------------------- the inside
+
+@(private)
+tree_mapped :: proc(t: ^Tree) -> bool {
+	m := &t.backdrop_map
+	return m.columns > 0 && m.rows > 0 && len(m.lum) > 0
+}
+
+// legible_ask keeps what a node asked for and answers it with what is known
+// now.
+@(private)
+legible_ask :: proc(t: ^Tree, n: Node, want: Legible_Want) {
+	if node_get(t, n) == nil do return
+	t.legibles[n] = want
+	legible_apply(t, n, want)
+}
 
 // tree_range_in is backdrop_range_in against a tree, which is what the
 // per-node pass uses.
@@ -152,7 +165,8 @@ tree_backdrop_map :: proc(t: ^Tree, columns, rows, cell: int, origin: [2]i32, ce
 	return changed
 }
 
-// tree_backdrop_map_free drops the map with its tree.
+// tree_backdrop_map_free drops the map: with its tree, or when the surface
+// stops measuring.
 @(private)
 tree_backdrop_map_free :: proc(t: ^Tree) {
 	delete(t.backdrop_map.lum, t.allocator)
@@ -181,8 +195,13 @@ legible_apply :: proc(t: ^Tree, n: Node, want: Legible_Want) {
 		d.abs.w + GLOW_OVERHANG * 2, d.abs.h + GLOW_OVERHANG * 2,
 	}
 	bd, ok := tree_range_in(t, r)
-	if !ok do return // nothing measured: the node keeps the colour it was built with
-	ink, glow := legible_ink(bd, want.preferred, want.contrast)
+	ink, glow := want.preferred, Glow{}
+	if want.map_only && !tree_mapped(t) {
+		glow = legible_halo(want.preferred)
+	} else {
+		if !ok do return // nothing measured: the node keeps the colour it was built with
+		ink, glow = legible_ink(bd, want.preferred, want.contrast)
+	}
 	// BALDR_BACKDROP_DEBUG=1 logs what each node found behind it and what
 	// it chose.
 	if backdrop_debug() {
@@ -204,8 +223,8 @@ backdrop_debug :: proc() -> bool {
 	return on
 }
 
-// legible_forget drops a node's ask. The map itself is keyed by node, so a
-// node that goes away takes its entry with it when the tree is reconciled.
+// legible_forget drops a node's ask: it went, or what it draws on now is
+// not the backdrop.
 @(private)
 legible_forget :: proc(t: ^Tree, n: Node) {
 	delete_key(&t.legibles, n)

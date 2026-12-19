@@ -7678,7 +7678,7 @@ backdrop_range_in is how bright what lies behind one rectangle of this surface i
 backdrop_mapped :: proc(ui: ^Ui($Msg)) -> bool
 ```
 
-backdrop_mapped says whether the compositor is reporting the backdrop cell by cell, so each piece of this surface can read what is behind that piece.  False on a compositor that does not offer it, on a surface that did not ask, and before the first map; everything here then falls back to the surface's one range, so an app rarely needs to look.
+backdrop_mapped says whether the compositor is reporting the backdrop cell by cell, so each piece of this surface can read what is behind that piece.  False on a compositor that does not offer it, on a surface that did not ask, and before the first map; everything here then falls back to the surface's one range, so an app rarely needs to look. The view is built again when the answer changes.
 
 ## baldr.odin
 

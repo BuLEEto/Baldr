@@ -83,6 +83,14 @@ version may break the API; every break is listed here.
   popup too. A highlight in such a menu could wait the same way.
 - A submenu or a tooltip could fail to open if its delay ran out while a frame
   was being drawn.
+- An `icon_view` drawn over a wallpaper could keep the halo its names wear while
+  nothing is measured, when the compositor's map of the wallpaper came after the
+  view was built. The names follow the map whenever it comes, and a view that
+  reads `backdrop_mapped` is built again for the first one.
+- A name selected in such a view keeps the selection's ink, where it took the
+  one picked for the wallpaper.
+- A surface that stops measuring its backdrop and starts again gets a new map;
+  it went on using the old one.
 - What a message points into is there when `update` reads it. It could be freed
   first: a rename committed by clicking away to another page could reach the app
   as garbage, as could a paste asked for from a button or a menu, a refused

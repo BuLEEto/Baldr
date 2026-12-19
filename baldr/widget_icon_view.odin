@@ -253,17 +253,19 @@ icon_view :: proc(ui: ^Ui($Msg), count: int, selection: ^Selection = nil,
 }
 
 // tile_legible gives one of a tile's own nodes its legibility over whatever
-// is behind it. Where the compositor reports the backdrop cell by cell, each
-// node takes the ink and halo that work over the cells under it, so only a
-// name lying across an edge keeps a halo; with no such map it wears the blind
-// halo, which always reads. These labels are held to ordinary text contrast:
-// a file's name is read closely, not glanced at.
+// is behind it. `bare` is a tile straight on the backdrop: where the
+// compositor reports it cell by cell, each node takes the ink and halo that
+// work over the cells under it, so only a name lying across an edge keeps a
+// halo; with no such map it wears the blind halo, which always reads. These
+// labels are held to ordinary text contrast: a file's name is read closely,
+// not glanced at. Any other tile brings its own ground and needs none of it.
 @(private)
-tile_legible :: proc(ui: ^Ui($Msg), n: Node, ink: Color, halo: Glow, measured: bool) {
-	if measured {
-		legible_over(ui, n, ink, GLASS_TEXT_CONTRAST)
+tile_legible :: proc(ui: ^Ui($Msg), n: Node, ink: Color, bare: bool) {
+	if bare {
+		legible_ask(&ui.tree, n, {preferred = ink, contrast = GLASS_TEXT_CONTRAST, map_only = true})
 	} else {
-		set_glow(&ui.tree, n, halo)
+		legible_forget(&ui.tree, n)
+		set_glow(&ui.tree, n, {})
 	}
 }
 
@@ -398,20 +400,18 @@ icon_view_tile :: proc(ui: ^Ui($Msg), view: Node, vs: ^Icon_View_State, index: i
 	// so the glyphs bring their own contrast: a halo in the opposite tone.
 	// A selected tile already has a plate behind it and needs none.
 	bare := vs.over == .Anything && !selected
-	halo := legible_halo(ink) if bare else Glow{}
-	measured := bare && backdrop_mapped(ui)
 	if picture != nil {
 		p := image(ui, picture, width = side, height = side, radius = lk.thumbnail_radius, fit = .Contain, loc = loc)
-		tile_legible(ui, p, ink, halo, measured)
+		tile_legible(ui, p, ink, bare)
 	} else {
 		ic := baldr_icon(ui, which, side * (ICON_TILE_ICON / (ICON_TILE.y - 46)), ink, loc)
-		tile_legible(ui, ic, ink, halo, measured)
+		tile_legible(ui, ic, ink, bare)
 	}
 	l := text(ui, label, role = lk.label_text.role, size = lk.label_text.size, color = ink,
 		ellipsis = .Middle, max_lines = 2, align = .Center, weight = lk.label_text.weight,
 		family = look_family(t, lk.label_text.family), loc = loc) // two centred lines, then "…" in the middle so the extension stays
 	set_role(t, l, .None)
-	tile_legible(ui, l, ink, halo, measured)
+	tile_legible(ui, l, ink, bare)
 	if handler_live(on_submit) {
 		// Renaming: an editor over the tile, wrapping and wider than it, so
 		// the whole name shows. The label stays built underneath the card so
@@ -439,8 +439,6 @@ picture_tile :: proc(ui: ^Ui($Msg), view: Node, vs: ^Icon_View_State, n: Node, i
 	side := max(min(vs.tile.x - (pp[1] + pp[3]), vs.tile.y - (pp[0] + pp[2]) - PICTURE_TILE_TEXT), 24)
 	ink := lk.selected_ink if selected else lk.ink
 	bare := vs.over == .Anything && !selected
-	halo := legible_halo(ink) if bare else Glow{}
-	measured := bare && backdrop_mapped(ui)
 	stack(ui, width = side, height = side, key = 1)
 	if picture != nil {
 		image(ui, picture, width = side, height = side, radius = lk.picture_radius, fit = .Cover, key = 1)
@@ -475,16 +473,17 @@ picture_tile :: proc(ui: ^Ui($Msg), view: Node, vs: ^Icon_View_State, n: Node, i
 	l := text(ui, label, role = lk.title_text.role, size = lk.title_text.size, color = ink, weight = lk.title_text.weight,
 		family = look_family(t, lk.title_text.family), nowrap = true, ellipsis = .End, key = 4)
 	set_role(t, l, .None)
-	tile_legible(ui, l, ink, halo, measured)
+	tile_legible(ui, l, ink, bare)
 	if handler_live(on_submit) { // the same editor over the cover's title
 		inline_edit_over(ui, label, on_submit, on_cancel, true, Edit_Ref{view = view, row = index}, "Rename",
 			n, view, icon_view_edit_width(t, view, vs), {0, pp[0] + side + lk.picture_gap}, 1, loc)
 	}
 	if subtitle != "" {
-		sub := text(ui, subtitle, role = lk.subtitle_text.role, size = lk.subtitle_text.size, color = ink if selected else lk.subtitle_ink,
+		quiet := ink if selected else lk.subtitle_ink
+		sub := text(ui, subtitle, role = lk.subtitle_text.role, size = lk.subtitle_text.size, color = quiet,
 			weight = lk.subtitle_text.weight, family = look_family(t, lk.subtitle_text.family), nowrap = true, ellipsis = .End, key = 5)
 		set_role(t, sub, .None)
-		tile_legible(ui, sub, ink, halo, measured)
+		tile_legible(ui, sub, quiet, bare)
 	}
 }
 

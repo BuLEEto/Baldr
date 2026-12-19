@@ -2789,15 +2789,7 @@ run :: proc(app: App($State, $Msg)) -> Error {
 				}
 				if debug_events do fmt.eprintfln("baldr/events: surface %d backdrop luminance %.3f / %.3f / %.3f", e.surface, e.min, e.avg, e.max)
 			case platform.Ev_Backdrop_Map:
-				// The cells behind a surface moved, so every node that picks
-				// its own ink picks again and repaints. No view is rebuilt:
-				// what changed is behind the app, not in it.
-				if c := ctx_for(&rt, e.surface); c != nil {
-					if tree_backdrop_map(&c.ui.tree, e.columns, e.rows, e.cell, e.origin, e.cells) {
-						legible_pass(&c.ui.tree)
-						c.needs_frame = true
-					}
-				}
+				if c := ctx_for(&rt, e.surface); c != nil do backdrop_map_event(c, e)
 				if debug_events {
 					fmt.eprintfln("baldr/events: surface %d backdrop map %dx%d cells of %d px at %v",
 						e.surface, e.columns, e.rows, e.cell, e.origin)
@@ -3262,6 +3254,19 @@ Cursor_Picture_Key :: struct {
 	id, version, touched: u64,
 	hotspot:              [2]int,
 	scale:                f32,
+}
+
+// backdrop_map_event takes a new map of what is behind surface `c`: every
+// node that picks its own ink picks again. Only the first map builds the
+// view, which may read backdrop_mapped: after it, what changes is behind the
+// app, not in it.
+@(private)
+backdrop_map_event :: proc(c: ^Surface_Ctx($Msg), e: platform.Ev_Backdrop_Map) {
+	first := !tree_mapped(&c.ui.tree)
+	if !tree_backdrop_map(&c.ui.tree, e.columns, e.rows, e.cell, e.origin, e.cells) do return
+	legible_pass(&c.ui.tree)
+	c.needs_frame = true
+	if first do ask_view(c)
 }
 
 // ask_view asks for surface `c`'s view to be built again, remembering the

@@ -691,6 +691,7 @@ node_free_rec :: proc(t: ^Tree, n: Node) {
 	d := node_get(t, n)
 	if d == nil do return
 	if t.focus == n do t.focus = NODE_NONE
+	legible_forget(t, n)
 	delete_key(&t.anims, n)
 	delete_key(&t.scrolls, n)
 	delete_key(&t.scroll_follow, n)

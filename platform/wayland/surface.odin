@@ -442,13 +442,13 @@ surface_set_blur_region :: proc(b: ^platform.Backend, surface: platform.Surface,
 set_backdrop :: proc(st: ^State, s: ^Surface_State, backdrop: platform.Backdrop) {
 	blur := backdrop == .Blur
 	set_blur(st, s, blur)
-	if blur || backdrop == .Measure {
-		backdrop_watch(st, s, as_shown = backdrop == .Measure)
-	} else if s.backdrop != nil {
+	measure := backdrop == .Measure
+	if s.backdrop != nil && (backdrop == .None || s.as_shown && !measure) { // an object asked to measure as shown cannot go back to the blur: a new one does
 		wl.rikkiti_backdrop_v1_destroy(s.backdrop)
 		s.backdrop = nil
-		s.as_shown = false
+		s.as_shown, s.map_watched = false, false
 	}
+	if blur || measure do backdrop_watch(st, s, as_shown = measure)
 	debugf(st, "surface %d: backdrop %v", s.id, backdrop)
 }
 

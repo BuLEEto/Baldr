@@ -393,7 +393,8 @@ glass_families :: proc(t: ^Tree, th: ^Theme, role: Glass_Role) -> ^[2]Color_Role
 // tree_glass tells a tree whether its surface is glass, whether its popups
 // are, which material tints it, whether the compositor reports backdrops
 // and whether the surface watches its own without being glass; the theme is
-// adapted again when that changed. Returns whether it did.
+// adapted again when that changed. A surface that stops watching loses its
+// map, which only a watched one gets. Returns whether anything changed.
 @(private)
 tree_glass :: proc(t: ^Tree, on, popups: bool, role: Glass_Role, reported: bool, watch := false) -> bool {
 	g := t.glass
@@ -401,6 +402,10 @@ tree_glass :: proc(t: ^Tree, on, popups: bool, role: Glass_Role, reported: bool,
 	if !on && !watch do g.known = false // blurred or watched again later, it is measured again
 	if g == t.glass do return false
 	t.glass = g
+	if !watch && tree_mapped(t) {
+		tree_backdrop_map_free(t)
+		legible_pass(t)
+	}
 	tree_theme(t, t.theme_asked)
 	return true
 }

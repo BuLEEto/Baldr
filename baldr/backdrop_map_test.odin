@@ -1,5 +1,6 @@
 package baldr
 
+@(require) import "baldr:platform"
 @(require) import "core:testing"
 
 // Text that reads what is behind *that piece* of it.
@@ -243,6 +244,183 @@ icon_labels_drop_their_halo_over_a_plain_wallpaper :: proc(t: ^testing.T) {
 	mixed := 0
 	walk_glows(tr, ui.root, &mixed)
 	testing.expect(t, mixed > 0, "a name over both light and dark keeps its halo")
+}
+
+// bdm_desktop builds a desktop's two icons and draws a frame of them; with
+// `rev` they are in a component built again only when it changes.
+@(private = "file")
+bdm_desktop :: proc(ui: ^Ui(Bdm_Msg), sel: ^Selection, rev: u64 = 0) {
+	begin_view(ui)
+	column(ui, flex = 1)
+	if rev == 0 || component(ui, "icons", rev) {
+		first, last := icon_view(ui, 2, sel, label = "Desktop", label_over = .Anything, key = 1)
+		for i in first ..< last do icon_item(ui, i, .File, "report.pdf")
+		end(ui)
+		if rev != 0 do end(ui)
+	}
+	end(ui)
+	end_view(ui)
+	frame(&ui.tree, {400, 300})
+}
+
+// bdm_label is tile `i`'s name.
+@(private = "file")
+bdm_label :: proc(t: ^Tree, root: Node, i: int) -> ^Node_Data {
+	walk :: proc(t: ^Tree, n: Node, left: ^int) -> ^Node_Data {
+		d := node_get(t, n)
+		if d == nil do return nil
+		if tk, is_text := d.kind.(Text_Kind); is_text && tk.str == "report.pdf" {
+			if left^ == 0 do return d
+			left^ -= 1
+		}
+		for c := d.first; c != NODE_NONE; c = node_get(t, c).next {
+			if f := walk(t, c, left); f != nil do return f
+		}
+		return nil
+	}
+	left := i
+	return walk(t, root, &left)
+}
+
+// bdm_flat_map is a map event for a plain wallpaper of luminance `lum`.
+@(private = "file")
+bdm_flat_map :: proc(lum: f32) -> platform.Ev_Backdrop_Map {
+	cells := make([]u8, 40 * 30, context.temp_allocator)
+	for &c in cells do c = bdm_byte(lum)
+	return {surface = 1, columns = 40, rows = 30, cell = 10, cells = cells}
+}
+
+// The surface's range and its map can come in two wake-ups, with a view built
+// between them. The names follow the map whenever it comes, in a component
+// that is not built again too, and a view that reads backdrop_mapped hears of
+// the first map.
+@(test)
+a_map_that_comes_after_the_view_is_followed :: proc(t: ^testing.T) {
+	for rev in ([]u64{0, 7}) {
+		c: Surface_Ctx(Bdm_Msg)
+		ui_init(&c.ui)
+		defer ui_destroy(&c.ui)
+		tr := &c.ui.tree
+		set_viewport(tr, {400, 300})
+		sel := selection_make(multi = true)
+		defer selection_destroy(&sel)
+
+		tree_backdrop(tr, Backdrop_Range{0.9, 0.9, 0.9})
+		bdm_desktop(&c.ui, &sel, rev)
+		testing.expect(t, bdm_label(tr, c.ui.root, 0).style.glow != {}, "no map yet: the halo")
+
+		backdrop_map_event(&c, bdm_flat_map(0.9))
+		testing.expect(t, c.needs_view && c.needs_frame, "the first map builds the view again")
+		bdm_desktop(&c.ui, &sel, rev)
+		testing.expectf(t, bdm_label(tr, c.ui.root, 0).style.glow == {}, "over a plain wallpaper the name needs no halo (component revision %d)", rev)
+
+		c.needs_view, c.needs_frame = false, false
+		backdrop_map_event(&c, bdm_flat_map(0.02))
+		testing.expect(t, !c.needs_view && c.needs_frame, "a map that changes is only drawn again")
+	}
+}
+
+// Selected, a name is drawn on its tile's own plate: the wallpaper no longer
+// decides its ink.
+@(test)
+a_selected_name_stops_following_the_wallpaper :: proc(t: ^testing.T) {
+	ui: Ui(Bdm_Msg)
+	ui_init(&ui)
+	defer ui_destroy(&ui)
+	tr := &ui.tree
+	set_viewport(tr, {400, 300})
+	sel := selection_make(multi = true)
+	defer selection_destroy(&sel)
+	tree_backdrop(tr, Backdrop_Range{0.02, 0.02, 0.02})
+	bdm_split(tr, 40, 30, 10, 0.02, 0.02)
+
+	// what a name selected from the start looks like
+	selection_set(&sel, 1)
+	bdm_desktop(&ui, &sel)
+	want := bdm_label(tr, ui.root, 1).style
+
+	selection_set(&sel, 0)
+	bdm_desktop(&ui, &sel)
+	got := bdm_label(tr, ui.root, 0).style
+	testing.expectf(t, got.fg == want.fg && got.glow == want.glow, "selected later, it looks the same: %v, not %v", got.fg, want.fg)
+
+	selection_clear(&sel)
+	bdm_desktop(&ui, &sel)
+	for i in 0 ..< 2 do testing.expect(t, bdm_label(tr, ui.root, i).style.fg != want.fg, "let go of, it follows the wallpaper again")
+}
+
+// A picture tile's second line is quieter than its title, measured or not.
+@(test)
+a_subtitle_stays_quieter_than_its_title_over_a_wallpaper :: proc(t: ^testing.T) {
+	ui: Ui(Bdm_Msg)
+	ui_init(&ui)
+	defer ui_destroy(&ui)
+	tr := &ui.tree
+	set_viewport(tr, {400, 300})
+	sel := selection_make(multi = true)
+	defer selection_destroy(&sel)
+	quiet := tr.theme.color.on_surface_muted
+	for mapped in ([]bool{false, true}) {
+		if mapped { // a backdrop both lines read on as they are
+			lum := f32(0.005) if luminance(quiet) > 0.2 else f32(1)
+			tree_backdrop(tr, Backdrop_Range{lum, lum, lum})
+			bdm_split(tr, 40, 30, 10, lum, lum)
+		}
+		begin_view(&ui)
+		column(&ui, flex = 1)
+		first, last := icon_view(&ui, 1, &sel, label = "Albums", variant = .Pictures, label_over = .Anything, key = 1)
+		for i in first ..< last do icon_item(&ui, i, .File, "Title", subtitle = "report.pdf")
+		end(&ui)
+		end_view(&ui)
+		frame(tr, {400, 300})
+		sub := bdm_label(tr, ui.root, 0)
+		testing.expectf(t, sub.style.fg == quiet, "muted, mapped = %v: %v, not %v", mapped, sub.style.fg, quiet)
+		testing.expect_value(t, sub.style.glow != {}, !mapped)
+	}
+}
+
+@(test)
+a_node_that_goes_is_not_asked_about_again :: proc(t: ^testing.T) {
+	ui: Ui(Bdm_Msg)
+	ui_init(&ui)
+	defer ui_destroy(&ui)
+	tr := &ui.tree
+	set_viewport(tr, {400, 300})
+	sel := selection_make(multi = true)
+	defer selection_destroy(&sel)
+	tree_backdrop(tr, Backdrop_Range{0.02, 0.02, 0.02})
+	bdm_split(tr, 40, 30, 10, 0.02, 0.02)
+	bdm_desktop(&ui, &sel)
+	testing.expect(t, len(tr.legibles) > 0, "the names asked")
+	begin_view(&ui)
+	end_view(&ui)
+	frame(tr, {400, 300})
+	testing.expect_value(t, len(tr.legibles), 0)
+}
+
+// A surface that stops measuring has no map: what it showed is out of date by
+// the time the surface measures again.
+@(test)
+a_surface_that_stops_measuring_loses_its_map :: proc(t: ^testing.T) {
+	for rev in ([]u64{0, 7}) {
+		ui: Ui(Bdm_Msg)
+		ui_init(&ui)
+		defer ui_destroy(&ui)
+		tr := &ui.tree
+		set_viewport(tr, {400, 300})
+		sel := selection_make(multi = true)
+		defer selection_destroy(&sel)
+		tree_glass(tr, false, false, .Window, true, watch = true)
+		tree_backdrop(tr, Backdrop_Range{0.02, 0.02, 0.02})
+		bdm_split(tr, 40, 30, 10, 0.02, 0.02)
+		bdm_desktop(&ui, &sel, rev)
+		testing.expect(t, backdrop_mapped(&ui) && bdm_label(tr, ui.root, 0).style.glow == {}, "measured: no halo")
+
+		tree_glass(tr, false, false, .Window, true, watch = false)
+		testing.expect(t, !backdrop_mapped(&ui), "no longer measured: no map")
+		bdm_desktop(&ui, &sel, rev)
+		testing.expect(t, bdm_label(tr, ui.root, 0).style.glow != {}, "…and the names wear their halo again")
+	}
 }
 
 // walk_glows counts the nodes currently carrying a glow.
