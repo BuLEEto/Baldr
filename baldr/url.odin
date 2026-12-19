@@ -98,13 +98,13 @@ has_prefix_fold :: proc(s, prefix: string) -> bool {
 url_open_start :: proc(rt: ^Runtime($State, $Msg), cmd: Cmd(Msg)) {
 	b := rt.backend
 	if !url_openable(cmd.url) || b == nil || b.open_url == nil {
-		handler_deliver(cmd.on_url, Url_Opened{url = cmd.url, ok = false}, 0, &rt.msgs)
+		handler_deliver(cmd.on_url, Url_Opened{url = strings.clone(cmd.url, answer_allocator(rt)), ok = false}, 0, &rt.msgs)
 		return
 	}
 	rt.next_token += 1
 	token := rt.next_token
 	if !b.open_url(b, cmd.url, token) {
-		handler_deliver(cmd.on_url, Url_Opened{url = cmd.url, ok = false}, 0, &rt.msgs)
+		handler_deliver(cmd.on_url, Url_Opened{url = strings.clone(cmd.url, answer_allocator(rt)), ok = false}, 0, &rt.msgs)
 		return
 	}
 	rt.pending_urls[token] = Url_Ask(Msg){on_done = cmd.on_url, url = strings.clone(cmd.url)}

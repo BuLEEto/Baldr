@@ -68,6 +68,7 @@ Scope :: struct {
 Ui :: struct($Msg: typeid) {
 	using tree: Tree,
 	msgs:       [dynamic]Msg,
+	msg_memory: Message_Memory, // what they point into (message_memory.odin)
 	clicks:     map[Node]Msg,
 	on_bool:    map[Node]Handler(Msg, bool), // checkbox / toggle
 	on_f32:     map[Node]Handler(Msg, f32),  // slider
@@ -294,6 +295,7 @@ ui_init :: proc(ui: ^Ui($Msg), allocator := context.allocator) {
 
 ui_destroy :: proc(ui: ^Ui($Msg)) {
 	delete(ui.msgs)
+	message_memory_destroy(&ui.msg_memory)
 	delete(ui.shortcuts)
 	delete(ui.submenus)
 	delete(ui.zooms)
@@ -306,10 +308,7 @@ ui_destroy :: proc(ui: ^Ui($Msg)) {
 	delete(ui.tracks)
 	delete(ui.on_focus)
 	delete(ui.pointer_areas)
-	for _, &a in ui.sample_areas {
-		delete(a.samples)
-		delete(a.sent)
-	}
+	for _, &a in ui.sample_areas do delete(a.samples)
 	delete(ui.sample_areas)
 	delete(ui.term_handlers)
 	for _, &a in ui.key_holds {
@@ -590,6 +589,7 @@ ui_tick :: proc(ui: ^Ui($Msg), now_ms: f64) -> bool {
 // tooltip timing and virtual-list ranges. The run loop calls it after
 // dispatching a batch of events (ui_tick calls it too).
 ui_after_events :: proc(ui: ^Ui($Msg), now_ms: f64) {
+	if len(ui.msgs) == 0 do message_memory_reset(&ui.msg_memory) // update has read them, and what they pointed into
 	inert_hover_tick(ui) // before the tooltip: none for a node that just turned inert
 	track_tick(ui) // where the pointer went over the nodes that track it, once a frame
 	samples_tick(ui) // …and every sample, for the nodes that hear them all

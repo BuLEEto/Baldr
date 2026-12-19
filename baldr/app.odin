@@ -1543,6 +1543,7 @@ Runtime :: struct($State, $Msg: typeid) {
 	applets_closed: map[u64]string,             // applets the compositor closed, by tag, with the token they had: not opened again with it
 	next_token:    u64,
 	msgs:          [dynamic]Msg,                // messages the runtime itself produces (dialog outcomes, job posts)
+	msg_memory:    Message_Memory,              // what those from commands point into (answer_allocator)
 	mailbox:       Mailbox(Msg),                // what worker threads post (job.odin)
 	jobs:          [dynamic]^Job(Msg),          // running jobs
 	sched:         Sched(Msg),                  // delays, timers, watches (sched.odin)
@@ -1620,7 +1621,7 @@ run_cmd :: proc(rt: ^Runtime($State, $Msg), cmd: Cmd(Msg)) -> bool {
 		forms: Clip_Forms
 		if cmd.primary { // text is all a selection is
 			if b.primary_get != nil do forms.text, _ = b.primary_get(b, context.temp_allocator)
-			handler_deliver(cmd.on_paste, paste_outcome(forms), 0, &rt.msgs)
+			handler_deliver(cmd.on_paste, pasted_clone(paste_outcome(forms), answer_allocator(rt)), 0, &rt.msgs)
 			break
 		}
 		if b.clipboard_get != nil do forms.text, _ = b.clipboard_get(b, context.temp_allocator)
@@ -1629,7 +1630,7 @@ run_cmd :: proc(rt: ^Runtime($State, $Msg), cmd: Cmd(Msg)) -> bool {
 			forms.gnome, _ = b.clipboard_get_data(b, MIME_GNOME_FILES, context.temp_allocator)
 			forms.kde_cut, _ = b.clipboard_get_data(b, MIME_KDE_CUT, context.temp_allocator)
 		}
-		handler_deliver(cmd.on_paste, paste_outcome(forms), 0, &rt.msgs)
+		handler_deliver(cmd.on_paste, pasted_clone(paste_outcome(forms), answer_allocator(rt)), 0, &rt.msgs)
 	case .Copy_Image:
 		pic := cmd.picture
 		if pic == nil do break
@@ -2318,6 +2319,14 @@ message_surface :: proc() -> (tag: u64, ok: bool) {
 @(private, thread_local)
 msg_from: struct { tag: u64, ok: bool }
 
+// answer_allocator is where a command's answer keeps what it points into. A
+// command a widget's message returned is answered in the next turn, when this
+// one's temp memory has gone.
+@(private)
+answer_allocator :: proc(rt: ^Runtime($State, $Msg)) -> runtime.Allocator {
+	return message_memory_allocator(&rt.msg_memory, runtime.heap_allocator())
+}
+
 // dispatch_msgs hands every queued message to update: the runtime's own
 // first, then each surface's with message_surface naming it. `running` is
 // false when one of them asked to quit.
@@ -2330,6 +2339,7 @@ dispatch_msgs :: proc(rt: ^Runtime($State, $Msg)) -> (got, running: bool) {
 			if !run_cmd(rt, rt.app.update(&rt.state, rt.msgs[i])) do running = false
 		}
 		clear(&rt.msgs)
+		message_memory_reset(&rt.msg_memory)
 	}
 	for c in rt.ctxs {
 		if len(c.ui.msgs) == 0 do continue
@@ -2535,6 +2545,7 @@ run :: proc(app: App($State, $Msg)) -> Error {
 		delete(rt.spent_asks)
 		delete(rt.notify_watches)
 		delete(rt.msgs)
+		message_memory_destroy(&rt.msg_memory)
 		delete(rt.jobs)
 		delete(rt.mailbox.mail)
 		outputs_take(nil)

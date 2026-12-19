@@ -480,4 +480,40 @@ a_terminal_margin_holds_no_cells :: proc(t: ^testing.T) {
 	testing.expect_value(t, d.style.bg, s.background) // the margin in the screen's background, one fill with the grid
 }
 
+// Escape calls off a drag in the window even where a terminal has the
+// keyboard and would take it: letting go then drops nothing. The next Escape
+// is the terminal's again.
+@(test)
+escape_ends_a_drag_before_a_terminal_hears_it :: proc(t: ^testing.T) {
+	ui: Ui(Tty_Msg)
+	ui_init(&ui)
+	defer ui_destroy(&ui)
+	s := tm_screen(10, 4)
+	defer term_screen_destroy(&s)
+	n, _ := tm_view(&ui, &s)
+	draggable(&ui, n, "tab", tag = 1)
+	set_focus(&ui.tree, n, true)
+	clear(&ui.msgs)
+	// press is a key as the run loop routes it
+	press :: proc(ui: ^Ui(Tty_Msg), key: Key, sym: u32) -> (to_terminal: bool) {
+		if term_key_event(ui, key, sym, true, false, {}) do return true
+		key_event(ui, key, true, {})
+		return false
+	}
+	d := node_get(&ui.tree, n)
+	at := [2]f32{d.abs.x + 10, d.abs.y + 10}
+	drag_press(&ui, n, at)
+	drag_pointer_move(&ui, at + {30, 0})
+	testing.expect(t, ui.drag.active, "fixture: the drag is up")
+	testing.expect(t, press(&ui, .A, 0x61), "any other key is still the terminal's")
+	term_flush(&ui)
+	clear(&ui.msgs)
+	testing.expect(t, !press(&ui, .Escape, 0xff1b), "Escape is the drag's")
+	testing.expect(t, !ui.drag.active || ui.drag.returning, "and it is called off")
+	term_flush(&ui)
+	testing.expect_value(t, len(ui.msgs), 0)
+	drag_end(&ui)
+	testing.expect(t, press(&ui, .Escape, 0xff1b), "with no drag, Escape is the terminal's")
+}
+
 } // when ODIN_TEST

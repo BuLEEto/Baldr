@@ -554,14 +554,14 @@ outside_window :: proc(t: ^Tree, pos: [2]f32) -> bool {
 drag_over_tell :: proc(ui: ^Ui($Msg), target: Node, pos: [2]f32) {
 	if was := ui.drag.over_told; was != NODE_NONE && was != target {
 		if h, ok := ui.on_drag_over[was]; ok {
-			handler_send(ui, h, Drag_Over{at = node_local(&ui.tree, was, pos), kind = ui.drag.kind,
+			handler_send(ui, h, Drag_Over{at = node_local(&ui.tree, was, pos), kind = strings.clone(ui.drag.kind, message_allocator(ui)),
 				tag = ui.drag.tag, count = ui.drag.count, mods = ui.pointer.mods, left = true}, was)
 		}
 	}
 	ui.drag.over_told = target
 	if target == NODE_NONE do return
 	if h, ok := ui.on_drag_over[target]; ok {
-		handler_send(ui, h, Drag_Over{at = node_local(&ui.tree, target, pos), kind = ui.drag.kind,
+		handler_send(ui, h, Drag_Over{at = node_local(&ui.tree, target, pos), kind = strings.clone(ui.drag.kind, message_allocator(ui)),
 			tag = ui.drag.tag, count = ui.drag.count, mods = ui.pointer.mods}, target)
 	}
 }
@@ -1343,7 +1343,7 @@ drag_rest_tick :: proc(ui: ^Ui($Msg), now_ms: f64) {
 	dg.rest_due = now_ms + DRAG_REST_MS // whatever this opens waits its own turn
 	if rt, ok := t.rests[n]; ok && !rt.repeat do dg.rest_done = true // acting once here is enough
 	if h, ok := ui.on_drag_rest[n]; ok {
-		handler_send(ui, h, Drag_Rest{at = node_local(t, n, dg.pos), kind = dg.kind,
+		handler_send(ui, h, Drag_Rest{at = node_local(t, n, dg.pos), kind = strings.clone(dg.kind, message_allocator(ui)),
 			tag = dg.tag, count = dg.count, mods = ui.pointer.mods}, n)
 	}
 }

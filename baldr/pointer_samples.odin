@@ -41,8 +41,8 @@ Pointer_Sample :: struct {
 }
 
 // Pointer_Samples is a frame's samples over a node, oldest first, and the
-// node's size. `samples` is the node's own: valid while the message is
-// handled (the next frame's samples go elsewhere), so copy what you keep.
+// node's size. `samples` is valid while the message is handled, even where
+// the node has gone by then: copy what you keep.
 Pointer_Samples :: struct {
 	samples: []Pointer_Sample,
 	size:    [2]f32,
@@ -55,7 +55,6 @@ Sample_Area :: struct($Msg: typeid) {
 	hover:   bool, // samples without a button held too, while over it
 	held:    bool, // a press began on it: it hears everything until the last button lets go
 	samples: [dynamic]Pointer_Sample, // gathered since the last frame
-	sent:    [dynamic]Pointer_Sample, // the batch last handed out: its message is handled after the frame that sent it, when the frame's temp memory is gone
 }
 
 // pointer_samples makes node `n` (a canvas) hear every pointer or pen
@@ -74,7 +73,7 @@ pointer_samples :: proc(ui: ^Ui($Msg), n: Node, on_samples: Handler(Msg, Pointer
 	}
 	a, has := &ui.sample_areas[n]
 	if !has {
-		ui.sample_areas[n] = Sample_Area(Msg){samples = make([dynamic]Pointer_Sample, ui.allocator), sent = make([dynamic]Pointer_Sample, ui.allocator)}
+		ui.sample_areas[n] = Sample_Area(Msg){samples = make([dynamic]Pointer_Sample, ui.allocator)}
 		a = &ui.sample_areas[n]
 	}
 	a.handler, a.hover = on_samples, hover
@@ -108,20 +107,17 @@ samples_tick :: proc(ui: ^Ui($Msg)) {
 	for n, &a in ui.sample_areas {
 		if len(a.samples) == 0 do continue
 		d := node_get(t, n)
-		// the gathered become the sent, and the last sent (handled by now) gathers the next frame's
-		a.samples, a.sent = a.sent, a.samples
+		batch := make([]Pointer_Sample, len(a.samples), message_allocator(ui)) // the view built before update reads it may not have this node
+		copy(batch, a.samples[:])
 		clear(&a.samples)
-		handler_send(ui, a.handler, Pointer_Samples{samples = a.sent[:], size = {d.abs.w, d.abs.h} if d != nil else {}}, n)
+		handler_send(ui, a.handler, Pointer_Samples{samples = batch, size = {d.abs.w, d.abs.h} if d != nil else {}}, n)
 	}
 }
 
 // samples_forget: node `n` is gone.
 @(private)
 samples_forget :: proc(ui: ^Ui($Msg), n: Node) {
-	if a, has := &ui.sample_areas[n]; has {
-		delete(a.samples)
-		delete(a.sent)
-	}
+	if a, has := &ui.sample_areas[n]; has do delete(a.samples)
 	delete_key(&ui.sample_areas, n)
 }
 

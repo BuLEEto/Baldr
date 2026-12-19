@@ -717,13 +717,9 @@ input_fit :: proc(s: ^Text_Input_State) {
 
 @(private)
 input_fire :: proc(ui: ^Ui($Msg), n: Node, h: Handler(Msg, string), value: string) {
-	switch v in h {
-	case Msg:
-		append(&ui.msgs, v)
-	case proc(Ev(string)) -> Msg:
-		d := node_get(&ui.tree, n)
-		append(&ui.msgs, v(Ev(string){value = value, tag = d.tag if d != nil else 0, node = n}))
-	}
+	value := value
+	if _, reads := h.(proc(Ev(string)) -> Msg); reads do value = message_text(ui, n, value)
+	handler_send(ui, h, value, n)
 }
 
 // input_replace replaces buffer bytes [lo, hi) with `ins`, puts the caret

@@ -10508,7 +10508,7 @@ Pointer_Samples :: struct {
 }
 ```
 
-Pointer_Samples is a frame's samples over a node, oldest first, and the node's size. `samples` is the node's own: valid while the message is handled (the next frame's samples go elsewhere), so copy what you keep.
+Pointer_Samples is a frame's samples over a node, oldest first, and the node's size. `samples` is valid while the message is handled, even where the node has gone by then: copy what you keep.
 
 ### `pointer_samples`
 

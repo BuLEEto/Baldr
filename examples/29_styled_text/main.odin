@@ -126,7 +126,8 @@ main :: proc() {
 		update = proc(s: ^State, m: Msg) -> baldr.Cmd(Msg) {
 			switch v in m {
 			case Link:
-				s.last = v.href
+				delete(s.last)
+				s.last = strings.clone(v.href)
 				// An app decides what a link means. A chat would check the
 				// scheme first; this one opens it and says what it saw.
 				return baldr.open_url(Msg, v.href)

@@ -131,13 +131,13 @@ path_open_start :: proc(rt: ^Runtime($State, $Msg), cmd: Cmd(Msg)) {
 	// A folder is allowed either way: open_path opens it as itself and
 	// reveal_path picks it out in its parent.
 	if !path_openable(cmd.path, dir_ok = true) || b == nil || b.open_path == nil {
-		handler_deliver(cmd.on_path, Path_Opened{path = cmd.path, ok = false}, 0, &rt.msgs)
+		handler_deliver(cmd.on_path, Path_Opened{path = strings.clone(cmd.path, answer_allocator(rt)), ok = false}, 0, &rt.msgs)
 		return
 	}
 	rt.next_token += 1
 	token := rt.next_token
 	if !b.open_path(b, cmd.path, reveal, token) {
-		handler_deliver(cmd.on_path, Path_Opened{path = cmd.path, ok = false}, 0, &rt.msgs)
+		handler_deliver(cmd.on_path, Path_Opened{path = strings.clone(cmd.path, answer_allocator(rt)), ok = false}, 0, &rt.msgs)
 		return
 	}
 	rt.pending_paths[token] = Path_Ask(Msg){on_done = cmd.on_path, path = strings.clone(cmd.path)}

@@ -5,6 +5,7 @@
 package main
 
 import "core:fmt"
+import "core:strings"
 import "baldr:baldr"
 
 State :: struct {
@@ -19,7 +20,9 @@ Export   :: struct {}
 update :: proc(s: ^State, m: Msg) -> baldr.Cmd(Msg) {
 	switch v in m {
 	case Edited:
-	case Followed: s.link = v.href
+	case Followed:
+		delete(s.link)
+		s.link = strings.clone(v.href) // the document's own text: copied to be kept
 	case Export:   fmt.print(baldr.document_markdown(&s.doc, context.temp_allocator))
 	}
 	return {}

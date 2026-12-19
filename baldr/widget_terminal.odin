@@ -396,16 +396,17 @@ term_focused :: proc(ui: ^Ui($Msg)) -> (Node, bool) {
 	return n, true
 }
 
-// term_key_event offers a key press to the focused terminal. The app's
-// shortcuts go first; then Ctrl+Tab and Ctrl+Shift+Tab leave it; every
-// other press is the terminal's, held back until the text it types (if
-// any) arrives. True when the key was taken.
+// term_key_event offers a key press to the focused terminal. Escape during
+// a drag is the drag's. Otherwise the app's shortcuts go first; then Ctrl+Tab
+// and Ctrl+Shift+Tab leave it; every other press is the terminal's, held back
+// until the text it types (if any) arrives. True when the key was taken.
 @(private)
 term_key_event :: proc(ui: ^Ui($Msg), key: Key, native: u32, pressed, repeat: bool, mods: Mods) -> bool {
 	if !pressed do return false
 	n, ok := term_focused(ui)
 	if !ok do return false
 	term_flush(ui) // the key before it typed nothing
+	if key == .Escape && ui.drag.active do return false // a drag's to be called off with (drag_key), wherever the keyboard is
 	if shortcut_fire(ui, key, true, mods) do return true
 	if key == .Tab && .Ctrl in mods && mods & {.Alt, .Super} == {} { // the way out, so the keyboard is never trapped
 		focus_next(&ui.tree, .Shift in mods)

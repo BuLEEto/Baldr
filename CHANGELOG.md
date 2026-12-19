@@ -77,6 +77,14 @@ version may break the API; every break is listed here.
 
 ### Fixed
 
+- What a message points into is there when `update` reads it. It could be freed
+  first: a rename committed by clicking away to another page could reach the app
+  as garbage, as could a paste asked for from a button or a menu, a refused
+  `open_url` or `open_path`, a `Drag_Rest` or `Drag_Over`'s `kind`, and the
+  samples of a canvas that had just gone. Two changes to a field in one turn
+  could both bring the later text.
+- Escape calls off a drag in the window while a `terminal` has the keyboard. It
+  went to the program in the terminal, and the drag carried on.
 - On X11, Escape while a drag was outside the window ended it in the app only:
   letting go still dropped the files on whatever was under the pointer.
 - On X11 and macOS a drag that left its window and came back could not be

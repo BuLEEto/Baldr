@@ -193,6 +193,19 @@ paste_outcome :: proc(forms: Clip_Forms, allocator := context.temp_allocator) ->
 	return out
 }
 
+// pasted_clone copies what was pasted into `allocator`, the files in one
+// go with their list.
+@(private)
+pasted_clone :: proc(p: Pasted, allocator: runtime.Allocator) -> Pasted {
+	out := p
+	out.text = strings.clone(p.text, allocator)
+	if len(p.files) > 0 {
+		out.files = make([]string, len(p.files), allocator)
+		for f, i in p.files do out.files[i] = strings.clone(f, allocator)
+	}
+	return out
+}
+
 // Pictures
 
 // PICTURE_FORMS are the picture forms paste_image reads, best first.
