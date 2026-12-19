@@ -588,7 +588,10 @@ ui_tick :: proc(ui: ^Ui($Msg), now_ms: f64) -> bool {
 // ui_after_events runs the checks that depend on what the latest input did:
 // tooltip timing and virtual-list ranges. The run loop calls it after
 // dispatching a batch of events (ui_tick calls it too).
-ui_after_events :: proc(ui: ^Ui($Msg), now_ms: f64) {
+ui_after_events :: proc(ui: ^Ui($Msg), at_ms: f64) {
+	// A popup's frame drawn among this wake-up's events ran the clock past the
+	// time it began, and spent the timers due in between.
+	now_ms := max(at_ms, ui.tree.now_ms)
 	if len(ui.msgs) == 0 do message_memory_reset(&ui.msg_memory) // update has read them, and what they pointed into
 	inert_hover_tick(ui) // before the tooltip: none for a node that just turned inert
 	track_tick(ui) // where the pointer went over the nodes that track it, once a frame

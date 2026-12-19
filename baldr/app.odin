@@ -3155,30 +3155,7 @@ run :: proc(app: App($State, $Msg)) -> Error {
 				cursor_sync(c, backend) // a view that asked for another pointer shape (a slideshow hiding it) has it now, not at the next event
 				ui_after_build(&c.ui)   // the input method and the primary selection, against the tree this build made
 			}
-			if c.draw_now { // the frame this wake-up asked for, now the view describes what the input did
-				c.draw_now = false
-				do_frame(&c.fc)
-				c.needs_frame = false
-				keyboard_restore(rt.backend, c) // the surface said it wanted no keyboard; it is clickable again from here
-				terminal_tick(&c.ui) // a terminal laid out at a new size: its app resizes the pty
-			}
-			for p in c.popups do if pin, due := popup_take_held(p, clock_ms(&p.fc)); due { // placed, or waited long enough: the frame it held
-				p.fc.pin_ms = pin
-				do_frame(&p.fc)
-			}
-			if c.needs_frame || len(c.popups) > 0 do popups_sync(backend, &r, c) // anchored overlays of a shell surface on surfaces of their own
-			hide_sync(c, clock_ms(&c.fc)) // a surface hiding at its edge: shown or not, now its popups are known
-			hide_place_sync(c, backend)   // …at the screen's edge while out of sight, its margin back as it slides out
-			if c.needs_frame do for p in c.popups do if p.fc.target != 0 && !p.fc.frame_requested {
-				backend.surface_request_frame(backend, p.surf)
-				p.fc.frame_requested = true
-			}
-			if fit_wait_due(&c.fc, clock_ms(&c.fc)) do c.needs_frame = true // the configure it asked for never came
-			if c.needs_frame && c.fc.target != 0 && !c.fc.frame_requested {
-				backend.surface_request_frame(backend, c.surf)
-				c.fc.frame_requested = true
-				if c.fc.timing && c.fc.req_ms == 0 do c.fc.req_ms = clock_ms(&c.fc)
-			}
+			surface_frames(&rt, c)
 		}
 		toplevel_rects_sync(&rt) // where this app shows each window, after the layouts that moved them
 		view_all = false
@@ -3189,6 +3166,39 @@ run :: proc(app: App($State, $Msg)) -> Error {
 	}
 	if undrawable do return .Gpu // the reason is already on stderr
 	return .Disconnected if lost else .None
+}
+
+// surface_frames ends a wake-up for surface `c`: it draws the frame that was
+// asked for, opens, moves and closes its popups, and asks for the frames still
+// wanted, the surface's own and its popups'.
+@(private)
+surface_frames :: proc(rt: ^Runtime($State, $Msg), c: ^Surface_Ctx(Msg)) {
+	b := rt.backend
+	popups_want := c.needs_frame // before the surface's own frame answers it: that one draws nothing of theirs
+	if c.draw_now { // the frame this wake-up asked for, now the view describes what the input did
+		c.draw_now = false
+		do_frame(&c.fc)
+		c.needs_frame = false
+		keyboard_restore(b, c) // the surface said it wanted no keyboard; it is clickable again from here
+		terminal_tick(&c.ui) // a terminal laid out at a new size: its app resizes the pty
+	}
+	for p in c.popups do if pin, due := popup_take_held(p, clock_ms(&p.fc)); due { // placed, or waited long enough: the frame it held
+		p.fc.pin_ms = pin
+		do_frame(&p.fc)
+	}
+	if c.needs_frame || len(c.popups) > 0 do popups_sync(b, rt.r, c) // anchored overlays of a shell surface on surfaces of their own
+	hide_sync(c, clock_ms(&c.fc)) // a surface hiding at its edge: shown or not, now its popups are known
+	hide_place_sync(c, b)   // …at the screen's edge while out of sight, its margin back as it slides out
+	if popups_want || c.needs_frame do for p in c.popups do if p.fc.target != 0 && !p.fc.frame_requested {
+		b.surface_request_frame(b, p.surf)
+		p.fc.frame_requested = true
+	}
+	if fit_wait_due(&c.fc, clock_ms(&c.fc)) do c.needs_frame = true // the configure it asked for never came
+	if c.needs_frame && c.fc.target != 0 && !c.fc.frame_requested {
+		b.surface_request_frame(b, c.surf)
+		c.fc.frame_requested = true
+		if c.fc.timing && c.fc.req_ms == 0 do c.fc.req_ms = clock_ms(&c.fc)
+	}
 }
 
 // toplevel_rects_sync tells the compositor where each window is shown on

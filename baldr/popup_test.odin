@@ -1045,4 +1045,80 @@ a_popup_carries_its_popovers_alignment :: proc(t: ^testing.T) {
 	testing.expect_value(t, f32(side.anchor[1]) + f32(side.anchor[3]) / 2, f32(324)) // beside: centred down the button
 }
 
+// A bar draws a frame of its own in the wake-up that places its popup, or
+// that takes a hover in one. That frame does not draw the popup's surface, so
+// the popup's is still asked for, or it would wait for the next wake-up.
+@(test)
+a_popup_is_asked_for_its_frame_when_its_bar_draws :: proc(t: ^testing.T) {
+	Frames :: struct { next: platform.Surface, asked: [dynamic]platform.Surface }
+	log := Frames{next = 10}
+	defer delete(log.asked)
+	b := platform.Backend{data = &log, caps = {.Popups}}
+	b.popup_create = proc(b: ^platform.Backend, d: platform.Popup_Desc) -> (platform.Surface, bool) {
+		lg := (^Frames)(b.data)
+		lg.next += 1
+		return lg.next, true
+	}
+	b.surface_request_frame = proc(b: ^platform.Backend, s: platform.Surface) { append(&(^Frames)(b.data).asked, s) }
+	b.surface_destroy = proc(b: ^platform.Backend, s: platform.Surface) {}
+	rt: Runtime(int, Popup_SMsg)
+	rt.backend = &b
+	c: Surface_Ctx(Popup_SMsg)
+	c.kind, c.desc.kind = .Layer, .Layer
+	c.surf = 1
+	c.fc.backend, c.fc.tree = &b, &c.ui.tree
+	ui_init(&c.ui)
+	defer ui_destroy(&c.ui)
+	defer delete(c.popups)
+	defer popups_close_all(&b, nil, &c)
+	defer for p in c.popups do p.fc.target = 0 // fixture: no renderer to give the target back to
+	c.ui.tree.theme.motion.reduce = true
+	bar_menu_build(&c, false)
+	bar_menu_build(&c, true)
+	c.needs_frame = true
+	surface_frames(&rt, &c)
+	testing.expect_value(t, len(c.popups), 1)
+	if len(c.popups) != 1 do return
+	p := c.popups[0]
+
+	popup_configured(&c, p, {0, 44}) // placed…
+	p.fc.target = 2                  // fixture: …with a surface to draw on
+	c.draw_now = true                // …and the bar's own frame due in the same wake-up
+	clear(&log.asked)
+	surface_frames(&rt, &c)
+	testing.expectf(t, len(log.asked) == 1 && log.asked[0] == p.surf, "its first frame is asked for: %v", log.asked[:])
+
+	p.fc.frame_requested = false // it was drawn, and nothing has changed since
+	c.draw_now = true
+	clear(&log.asked)
+	surface_frames(&rt, &c)
+	testing.expect_value(t, len(log.asked), 0) // the bar's frames alone are not its popup's
+}
+
+// A popup's frame, drawn while a wake-up's events are read, runs the clock
+// past the time the wake-up began. A timer it fires is spent, so what waited
+// on it acts now, not at a wake-up nobody asks for.
+@(test)
+a_timer_a_frame_fired_is_not_lost :: proc(t: ^testing.T) {
+	ui: Ui(Popup_PMsg)
+	ui_init(&ui)
+	defer ui_destroy(&ui)
+	ui.tree.theme.motion.reduce = true
+	set_viewport(&ui.tree, {400, 200})
+	begin_view(&ui)
+	column(&ui, padding = .lg)
+	anchor := button(&ui, "Control", Popup_PMsg.None)
+	tooltip(&ui, anchor, "Wi-Fi, sound and display")
+	end(&ui)
+	end_view(&ui)
+	frame(&ui.tree, {400, 200})
+	ad := node_get(&ui.tree, anchor)
+	pointer_move(&ui, {ad.abs.x + 4, ad.abs.y + 4})
+	ui_after_events(&ui, 100)
+	due := 100 + TOOLTIP_DELAY_MS
+	anim_tick(&ui.tree, due + 0.3)     // the frame
+	ui_after_events(&ui, due - 0.2)    // the wake-up it was drawn in
+	testing.expect_value(t, ui.tip_anchor, anchor)
+}
+
 } // when ODIN_TEST

@@ -429,7 +429,7 @@ ui_tick advances animations, fires timers, and removes nodes whose exit transiti
 ### `ui_after_events`
 
 ```odin
-ui_after_events :: proc(ui: ^Ui($Msg), now_ms: f64)
+ui_after_events :: proc(ui: ^Ui($Msg), at_ms: f64)
 ```
 
 ui_after_events runs the checks that depend on what the latest input did: tooltip timing and virtual-list ranges. The run loop calls it after dispatching a batch of events (ui_tick calls it too).
