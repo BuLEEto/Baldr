@@ -77,10 +77,10 @@ version may break the API; every break is listed here.
 
 ### Fixed
 
-- A menu's submenu, opened from a bar, could be placed and then not drawn until
-  something else woke the app, up to a second later or at the next input. The
-  bar drawing a frame in the same moment was taken for the menu's. A highlight
-  in such a menu could wait the same way.
+- A bar's popover, menu or submenu could fail to open, or open and not be drawn,
+  until something else woke the app: up to a second later, or at the next input.
+  The bar drawing a frame in the same moment was taken to have dealt with the
+  popup too. A highlight in such a menu could wait the same way.
 - A submenu or a tooltip could fail to open if its delay ran out while a frame
   was being drawn.
 - What a message points into is there when `update` reads it. It could be freed

@@ -3174,7 +3174,7 @@ run :: proc(app: App($State, $Msg)) -> Error {
 @(private)
 surface_frames :: proc(rt: ^Runtime($State, $Msg), c: ^Surface_Ctx(Msg)) {
 	b := rt.backend
-	popups_want := c.needs_frame // before the surface's own frame answers it: that one draws nothing of theirs
+	popups_want := c.needs_frame // before the surface's own frame answers it: that one neither opens nor draws a popup
 	if c.draw_now { // the frame this wake-up asked for, now the view describes what the input did
 		c.draw_now = false
 		do_frame(&c.fc)
@@ -3186,7 +3186,7 @@ surface_frames :: proc(rt: ^Runtime($State, $Msg), c: ^Surface_Ctx(Msg)) {
 		p.fc.pin_ms = pin
 		do_frame(&p.fc)
 	}
-	if c.needs_frame || len(c.popups) > 0 do popups_sync(b, rt.r, c) // anchored overlays of a shell surface on surfaces of their own
+	if popups_want || c.needs_frame || len(c.popups) > 0 do popups_sync(b, rt.r, c) // anchored overlays of a shell surface on surfaces of their own
 	hide_sync(c, clock_ms(&c.fc)) // a surface hiding at its edge: shown or not, now its popups are known
 	hide_place_sync(c, b)   // …at the screen's edge while out of sight, its margin back as it slides out
 	if popups_want || c.needs_frame do for p in c.popups do if p.fc.target != 0 && !p.fc.frame_requested {

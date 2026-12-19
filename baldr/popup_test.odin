@@ -1045,11 +1045,12 @@ a_popup_carries_its_popovers_alignment :: proc(t: ^testing.T) {
 	testing.expect_value(t, f32(side.anchor[1]) + f32(side.anchor[3]) / 2, f32(324)) // beside: centred down the button
 }
 
-// A bar draws a frame of its own in the wake-up that places its popup, or
-// that takes a hover in one. That frame does not draw the popup's surface, so
-// the popup's is still asked for, or it would wait for the next wake-up.
+// A bar draws a frame of its own in the wake-up that opens its first popup,
+// that places one, or that takes a hover in one. That frame does nothing for
+// the popup: it is still opened, and its frame still asked for, or it would
+// wait for the next wake-up.
 @(test)
-a_popup_is_asked_for_its_frame_when_its_bar_draws :: proc(t: ^testing.T) {
+a_popup_opens_and_draws_when_its_bar_draws :: proc(t: ^testing.T) {
 	Frames :: struct { next: platform.Surface, asked: [dynamic]platform.Surface }
 	log := Frames{next = 10}
 	defer delete(log.asked)
@@ -1075,9 +1076,9 @@ a_popup_is_asked_for_its_frame_when_its_bar_draws :: proc(t: ^testing.T) {
 	c.ui.tree.theme.motion.reduce = true
 	bar_menu_build(&c, false)
 	bar_menu_build(&c, true)
-	c.needs_frame = true
+	c.needs_frame, c.draw_now = true, true // the click that opened it, while the button's press wash is being drawn
 	surface_frames(&rt, &c)
-	testing.expect_value(t, len(c.popups), 1)
+	testing.expect(t, len(c.popups) == 1, "its first popup is opened")
 	if len(c.popups) != 1 do return
 	p := c.popups[0]
 
