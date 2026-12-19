@@ -140,7 +140,7 @@ graph :: proc(ui: ^Ui($Msg), nodes: []Graph_Node, wires: []Graph_Wire,
 	set_layout(t, n, Layout_Props{axis = .Stack, width = width, height = height, flex = flex})
 	d.tag = tag
 	t.graph_grid[n] = grid
-	if handler_live(on_event) do ui.graph_event[n] = on_event
+	if handler_live(on_event) { ui.graph_event[n] = on_event } else { delete_key(&ui.graph_event, n) }
 
 	// The nodes are objects of their own for a screen reader, each named
 	// with what it is connected to.

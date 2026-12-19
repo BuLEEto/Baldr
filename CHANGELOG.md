@@ -93,6 +93,10 @@ version may break the API; every break is listed here.
   it went on using the old one.
 - On Linux a screen reader or a dictation tool can type into a field or an
   editor, and cut, copy and paste in it. The calls were never answered.
+- A `chart`'s `on_select`, a `graph`'s `on_event`, an `emoji_picker`'s `on_pick`
+  and `window_buttons`' `on_close` stop when a build gives none. The old one went
+  on being called: a window that had once asked to hear of its close button could
+  no longer be closed by it.
 - What a message points into is there when `update` reads it. It could be freed
   first: a rename committed by clicking away to another page could reach the app
   as garbage, as could a paste asked for from a button or a menu, a refused

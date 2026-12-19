@@ -385,7 +385,7 @@ emoji_grid :: proc(ui: ^Ui($Msg), owner: Node, st: ^Emoji_Picker_State, on_pick:
 		scroll_into_view(t, cursor_cell) // it was built: a row's worth of movement, not a jump
 	}
 	st.reveal_cursor = false
-	if handler_live(on_pick) do ui.emoji_picks[grid] = on_pick
+	if handler_live(on_pick) { ui.emoji_picks[grid] = on_pick } else { delete_key(&ui.emoji_picks, grid) }
 	return grid
 }
 

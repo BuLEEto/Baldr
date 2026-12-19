@@ -165,7 +165,7 @@ chart :: proc(ui: ^Ui($Msg), series: []Chart_Series, kind: Chart_Kind = .Line,
 		if had do delete(old, t.allocator)
 		t.chart_note[n] = strings.clone(describe, t.allocator)
 	}
-	if handler_live(on_select) do ui.chart_select[n] = on_select
+	if handler_live(on_select) { ui.chart_select[n] = on_select } else { delete_key(&ui.chart_select, n) }
 	if legend && len(series) >= 2 do chart_legend(ui, n, series)
 	return outer
 }

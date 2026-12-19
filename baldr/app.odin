@@ -281,12 +281,6 @@ save_file :: proc($Msg: typeid, on_done: Handler(Msg, Files), title: string = ""
 		dialog = {save = true, title = temp_clone(title), current_name = temp_clone(name), filters = filters_clone(filters), current_folder = temp_clone(folder), accept_label = temp_clone(accept_label)}}
 }
 
-// app_own_strings takes the toolkit's own copy of the App's strings. An App
-// written with `title = fmt.tprintf(…)` holds temp memory freed before the
-// first frame, and the title is re-applied on every surface sync. On macOS
-// freed bytes are worse than a garbled title: the UTF-8 NSString
-// initialisers return nil for invalid bytes, `setTitle:` raises on nil, and
-// an ObjC exception out of a Baldr frame aborts the process.
 // surface_of_tag is the open surface declared with `tag`, 0 when there is
 // none (no tag asked for, or that window is not open).
 @(private)
@@ -310,6 +304,12 @@ window_icon_of :: proc(img: ^Image) -> platform.Window_Icon {
 	return {w = img.width, h = img.height, argb = out}
 }
 
+// app_own_strings takes the toolkit's own copy of the App's strings. An App
+// written with `title = fmt.tprintf(…)` holds temp memory freed before the
+// first frame, and the title is re-applied on every surface sync. On macOS
+// freed bytes are worse than a garbled title: the UTF-8 NSString
+// initialisers return nil for invalid bytes, `setTitle:` raises on nil, and
+// an ObjC exception out of a Baldr frame aborts the process.
 @(private)
 app_own_strings :: proc(rt: ^Runtime($State, $Msg)) {
 	rt.app.title = strings.clone(rt.app.title)
@@ -2498,15 +2498,10 @@ run :: proc(app: App($State, $Msg)) -> Error {
 	defer text_engine_destroy(&te)
 
 	rt := Runtime(State, Msg){app = app, backend = backend, r = &r, te = &te, t0 = time.tick_now()}
-	// The runtime owns the App's strings: an App's title is often temp
-	// memory, and it is re-applied on every surface sync (see
-	// app_own_strings).
-	rt.app.title = strings.clone(app.title)
-	rt.app.app_id = strings.clone(app.app_id)
+	app_own_strings(&rt)
 	rt.icon = window_icon_of(app.icon)
 	defer {
-		delete(rt.app.title)
-		delete(rt.app.app_id)
+		app_free_strings(&rt)
 		delete(rt.icon.argb)
 	}
 	rt.ctxs = make([dynamic]^Surface_Ctx(Msg))

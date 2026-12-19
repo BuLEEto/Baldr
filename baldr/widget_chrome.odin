@@ -251,7 +251,7 @@ window_buttons :: proc(ui: ^Ui($Msg), buttons: Chrome_Buttons = CHROME_ALL, on_c
 	bar := ui.scopes[len(ui.scopes) - 1].node if len(ui.scopes) > 0 else NODE_NONE
 	st, is_bar := t.chrome[bar]
 	if !is_bar do return // not in a title bar: nothing to put buttons on
-	if m, has := on_close.?; has do ui.chrome_close[bar] = m
+	if m, has := on_close.?; has { ui.chrome_close[bar] = m } else { delete_key(&ui.chrome_close, bar) }
 	if v, ok := ink.?; ok { // the buttons sit on the same paper as the title
 		st.ink = v
 		t.chrome[bar] = st
