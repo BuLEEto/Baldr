@@ -111,7 +111,7 @@ early:
 | Field | What |
 |---|---|
 | `init: proc() -> State` | build the first state (see [Memory and lifetimes](#memory-and-lifetimes) — it has a trap) |
-| `start: proc(s: ^State) -> Cmd(Msg)` | the one command the app begins with: read its file, start a job |
+| `start: proc(s: ^State) -> Cmd(Msg)` | the one command the app begins with: read its file, start a job. It runs before the first frame, so slow work goes in the job it returns, not in `start` itself, where it would hold the window back |
 | `size`, `maximized` | the window to ask for; `on_state` tells you what you actually got |
 | `on_close: Maybe(Msg)` | set it and the window **does not close** — the message reaches `update` and the app decides. Without it, a window shut with unsaved work in it takes the work with it |
 | `on_state: Handler(Msg, Window_State)` | size, keyboard focus, maximized, fullscreen, tiled, scale — once configured, then only on a change |
