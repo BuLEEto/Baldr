@@ -11,6 +11,8 @@ new optional features) live under `### Added` / `### Changed`.
 
 ## Unreleased
 
+## 1.7.0 — 2026-12-20
+
 ### Changed
 
 - **Emoji sequences pick their font as a whole (UTS #51).** The font was

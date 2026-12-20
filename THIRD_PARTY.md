@@ -29,8 +29,7 @@ account for. Showing what they return is all an app has to do.
 
 - **[runa](third_party/runa/)**, the pure-Odin text engine (shaping, bidi,
   line breaking, rasterisation), under zlib. It is vendored byte for byte
-  from its repository with no local patches, at commit `07b7030` (after
-  its 1.6.0 release), and has its own
+  from its 1.7.0 release with no local patches, and has its own
   [`LICENSE`](third_party/runa/LICENSE). Its `tools/ucd/` directory holds
   the Unicode Character Database files its tables are built from, each with
   Unicode's header, and one file that is not Unicode's:

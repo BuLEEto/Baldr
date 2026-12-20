@@ -241,7 +241,8 @@ Line :: struct {
 }
 
 // Font_Stack is a caller-owned, fallback-ordered list of fonts. The
-// first font that covers each codepoint wins.
+// first font that covers a whole grapheme cluster wins; if none does,
+// the first font that covers each codepoint.
 Font_Stack :: distinct []^Font
 
 // Feature names the three ligature features for the deprecated
