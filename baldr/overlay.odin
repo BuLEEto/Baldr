@@ -10,6 +10,7 @@ package baldr
 import "base:runtime"
 import "core:fmt"
 import "core:hash"
+import "core:math"
 
 // Placement: which side of its anchor an overlay sits on, or `.Over`: on
 // the anchor itself, aligned across it by `align` and moved by `nudge`,
@@ -624,9 +625,22 @@ select_fit :: proc(t: ^Tree, lk: Field_Look, options: []string, placeholder: str
 	if lk.family_name != "" do fam = look_family(t, lk.family_name)
 	w := text_measure(t, placeholder, size, 0, lk.text_weight, family = fam).x
 	for opt in options do w = max(w, text_measure(t, opt, size, 0, lk.text_weight, family = fam).x)
-	chev := text_measure(t, "⌄", size, 0, lk.text_weight, family = fam).x
+	chev := select_chevron(t, lk)
 	// The two sides summed first, then the gap: f32 sums round in order.
-	return min(w + chev + (lk.dropdown_padding[1] + lk.dropdown_padding[3]) + lk.gap + 1, SELECT_FIT_MAX)
+	return min(w + chev + (lk.dropdown_padding[1] + lk.dropdown_padding[3]) + chevron_gap(lk.gap, chev) + 1, SELECT_FIT_MAX)
+}
+
+// select_chevron is the side of a select's chevron. It grows with the text it stands beside.
+@(private)
+select_chevron :: proc(t: ^Tree, lk: Field_Look) -> f32 {
+	return math.round(lk.icon_size * tree_text_scale(t))
+}
+
+// chevron_gap is the layout gap before a chevron `size` px square that shows
+// as `gap`: a quarter of the icon is blank on each side.
+@(private)
+chevron_gap :: proc "contextless" (gap, size: f32) -> f32 {
+	return max(gap - size / 4, 0)
 }
 
 // overlay_child_of returns the overlay-root child that contains `n` (or NONE).
@@ -678,8 +692,9 @@ select :: proc(ui: ^Ui($Msg), selected: int, options: []string, on_change: Handl
 	lk := field_look(th)
 	width := width
 	if width == 0 do width = select_fit(t, lk, options, placeholder)
+	chev := select_chevron(t, lk)
 	set_layout(t, n, Layout_Props{axis = .Row, align = .Center, justify = .Space_Between, width = width,
-		padding = lk.dropdown_padding, gap = lk.gap, min_h = lk.min_height})
+		padding = lk.dropdown_padding, gap = chevron_gap(lk.gap, chev), min_h = lk.min_height})
 	st := d.style
 	st.bg = lk.fill
 	st.radius = lk.radius
@@ -693,8 +708,7 @@ select :: proc(ui: ^Ui($Msg), selected: int, options: []string, on_change: Handl
 	lbl := text(ui, options[selected] if valid else placeholder, size = vsize, color = lk.ink if valid else lk.placeholder,
 		nowrap = true, ellipsis = .End, weight = lk.value_weight, family = vfam, loc = loc)
 	set_role(t, lbl, .None)
-	chev := text(ui, "⌃" if is_open else "⌄", size = vsize, color = lk.icon, weight = lk.value_weight, family = vfam, loc = loc) // Inter's arrowheads (U+2303/U+2304)
-	set_role(t, chev, .None)
+	baldr_icon(ui, .Chevron_Up if is_open else .Chevron_Down, chev, lk.icon, loc)
 	close_scope(ui)
 
 	if is_open && !disabled {

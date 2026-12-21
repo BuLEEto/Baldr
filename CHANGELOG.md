@@ -58,7 +58,9 @@ version may break the API; every break is listed here.
 - `pressed` on `clickable`: a control the app draws itself can say it is on or
   off, as a `button` can.
 - Icons for alignment (`Text_Align_Start`, `_Center`, `_End`, `_Justify`),
-  indents (`List_Indent_Increase`, `_Decrease`), `Superscript` and `Subscript`.
+  indents (`List_Indent_Increase`, `_Decrease`), `Superscript` and `Subscript`,
+  comments (`Message_Square`, `_Plus`, `_Text`) and tracked changes
+  (`Check_Check`, `File_Diff`).
 
 ### Changed
 
@@ -98,6 +100,10 @@ version may break the API; every break is listed here.
 - A `select`, `date_field` and `color_field` tell a screen reader what they are
   set to. It heard the label and no more. A `time_field`'s answer could be
   garbage, read from memory the frame had let go of.
+- A `select`'s chevron and a table's sort arrow are in the middle of their box
+  and header. They sat a few pixels low pointing down and high pointing up, being
+  characters of the text's font. A theme's field `icon_size` sizes a `select`'s
+  now, as it does a `color_field`'s.
 - On macOS the value a screen reader is given for a field or an editor was always
   empty. It is the text now, and a paragraph's is its words.
 - A `terminal` offers its screen to screen readers as text. It was never listed

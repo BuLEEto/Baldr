@@ -204,6 +204,11 @@ Icon :: enum u16 {
 	List_Indent_Increase,
 	Superscript,
 	Subscript,
+	Message_Square,
+	Message_Square_Plus,
+	Message_Square_Text,
+	Check_Check,
+	File_Diff,
 }
 
 ICON_NAMES := [Icon]string{
@@ -404,6 +409,11 @@ ICON_NAMES := [Icon]string{
 	.List_Indent_Increase = "list-indent-increase",
 	.Superscript = "superscript",
 	.Subscript = "subscript",
+	.Message_Square = "message-square",
+	.Message_Square_Plus = "message-square-plus",
+	.Message_Square_Text = "message-square-text",
+	.Check_Check = "check-check",
+	.File_Diff = "file-diff",
 }
 
 @(rodata)
@@ -605,4 +615,9 @@ ICON_PATHS := [Icon]string{
 	.List_Indent_Increase = "M21 5H11 | M21 12H11 | M21 19H11 | m3 8 4 4-4 4",
 	.Superscript = "m4 19 8-8 | m12 19-8-8 | M20 12h-4c0-1.5.442-2 1.5-2.5S20 8.334 20 7.002c0-.472-.17-.93-.484-1.29a2.105 2.105 0 0 0-2.617-.436c-.42.239-.738.614-.899 1.06",
 	.Subscript = "m4 5 8 8 | m12 5-8 8 | M20 19h-4c0-1.5.44-2 1.5-2.5S20 15.33 20 14c0-.47-.17-.93-.48-1.29a2.11 2.11 0 0 0-2.62-.44c-.42.24-.74.62-.9 1.07",
+	.Message_Square = "M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z",
+	.Message_Square_Plus = "M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z | M12 8v6 | M9 11h6",
+	.Message_Square_Text = "M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z | M7 11h10 | M7 15h6 | M7 7h8",
+	.Check_Check = "M18 6 7 17l-5-5 | m22 10-7.5 7.5L13 16",
+	.File_Diff = "M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z | M9 10h6 | M12 13V7 | M9 17h6",
 }

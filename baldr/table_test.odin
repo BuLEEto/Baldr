@@ -2,6 +2,7 @@ package baldr
 
 @(require) import "core:testing"
 @(require) import "core:fmt"
+@(require) import "core:math"
 
 // Test files are part of the package, so without this `when` every program
 // that imports Baldr would type-check the whole suite too. ODIN_TEST is set
@@ -383,6 +384,25 @@ table_single_select_and_no_selection :: proc(t: ^testing.T) {
 	found := false
 	for m in ui2.msgs[before:] do if m.kind == .Delete && m.i == 2 do found = true
 	testing.expect(t, found, "double-click still activates")
+}
+
+@(test)
+the_sort_arrow_is_in_the_middle_of_the_header :: proc(t: ^testing.T) {
+	for scale in ([]f32{1, 1.5}) {
+		ui: Ui(Ov_Msg)
+		ui_init(&ui)
+		defer ui_destroy(&ui)
+		tree_a11y_prefs(&ui.tree, A11y_Prefs{text_scale = scale})
+		sel: Selection
+		defer selection_destroy(&sel)
+		for down in ([]bool{true, false}) {
+			tbl := settled(&ui, &sel, Sort{column = 1, descending = down})
+			header := node_get(&ui.tree, ui.tree.tables[tbl].header).abs
+			arrow := chevron_drawn(t, &ui.tree, .Chevron_Down if down else .Chevron_Up)
+			testing.expect_value(t, arrow.w, math.round(ui.tree.theme.type.label.size))
+			testing.expectf(t, abs(arrow.y + arrow.h / 2 - (header.y + header.h / 2)) <= 0.5, "at %vx, %v in %v", scale, arrow, header)
+		}
+	}
 }
 
 } // when ODIN_TEST

@@ -196,3 +196,8 @@ list-indent-decrease
 list-indent-increase
 superscript
 subscript
+message-square
+message-square-plus
+message-square-text
+check-check
+file-diff

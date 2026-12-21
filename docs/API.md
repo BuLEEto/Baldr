@@ -1691,7 +1691,7 @@ Field_Style :: struct {
 	ink:                Maybe(Color),  // typed text and a drop-down's value
 	placeholder:        Maybe(Color),  // a placeholder, and a drop-down with nothing picked
 	icon:               Maybe(Color),  // a drop-down's icon or chevron, the magnifier, the clear cross
-	icon_size:          Maybe(f32),    // a drop-down's icon, the stepper glyphs
+	icon_size:          Maybe(f32),    // a drop-down's icon or chevron, the stepper glyphs
 	caret:              Maybe(Color),  // nil: ink
 	caret_width:        Maybe(f32),
 	text:               Text_Override, // nil parts: the body step

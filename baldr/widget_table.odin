@@ -37,6 +37,7 @@ package baldr
 //	}
 
 import "core:fmt"
+import "core:math"
 
 // Column describes one column of a `table`: its heading, how wide it is
 // (`width` for a fixed size, otherwise `flex` shares the free width and
@@ -243,6 +244,7 @@ table :: proc(ui: ^Ui($Msg), columns: []Column, count: int, selection: ^Selectio
 	ts.header = hdr
 	open_scope(ui, hdr, loc)
 	hfam := look_family(t, lk.header_text.family)
+	arrow := math.round(lk.header_text.size * tree_text_scale(t) if lk.header_text.size > 0 else text_style(th, lk.header_text.role).size) // as big as the heading's text
 	for c, i in ts.cols {
 		hc, ccreated := reconcile_child(ui, .Box, u64(i + 1), loc)
 		cd := node_get(t, hc)
@@ -254,6 +256,7 @@ table :: proc(ui: ^Ui($Msg), columns: []Column, count: int, selection: ^Selectio
 		set_name(t, hc, c.title)
 		lp := table_cell_layout(ts, i, ts.header_height)
 		lp.justify = .End if c.numeric else .Start
+		if sort.column == i do lp.padding[1] = max(lp.padding[1] - arrow / 4, 0) // a quarter of the icon is blank: what shows ends where the numbers do
 		set_layout(t, hc, lp)
 		ui.on_int[hc] = on_sort if c.sortable else nil
 		open_scope(ui, hc, loc)
@@ -261,9 +264,7 @@ table :: proc(ui: ^Ui($Msg), columns: []Column, count: int, selection: ^Selectio
 			weight = lk.header_text.weight, family = hfam, loc = loc)
 		set_role(t, lbl, .None)
 		if sort.column == i {
-			arrow := text(ui, "⌄" if sort.descending else "⌃", role = lk.header_text.role, size = lk.header_text.size, color = lk.header_ink,
-				weight = lk.header_text.weight, family = hfam, loc = loc)
-			set_role(t, arrow, .None)
+			baldr_icon(ui, .Chevron_Down if sort.descending else .Chevron_Up, arrow, lk.header_ink, loc)
 			cd.access.states += {.Selected}
 		} else {
 			cd.access.states -= {.Selected}
