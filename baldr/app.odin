@@ -1009,6 +1009,7 @@ a11y_frame :: proc(rt: ^Runtime($State, $Msg)) {
 				case .Focus: done = set_focus(&c.ui.tree, n, true)
 				case .Edit:  done = a11y_apply_edit(&c.ui, n)
 				case .Clip:  done = a11y_apply_clip(&c.ui, n)
+				case .Select: done = a11y_apply_select(&c.ui, n)
 				case .Wake:  done = true
 				}
 				c.needs_frame = true
@@ -3025,7 +3026,7 @@ run :: proc(app: App($State, $Msg)) -> Error {
 				if c == nil do continue
 				if capture_takes_text(&c.ui) do continue // the chord was the answer, not something to type
 				if term_text_event(&c.ui, e.text) do continue // the text of the key a terminal holds back, or its own
-				if text_area_text(&c.ui, e.text) || text_event(&c.ui, e.text) || time_type(&c.ui, e.text) || type_ahead_text(&c.ui, e.text) do c.needs_frame = true
+				if text_area_text(&c.ui, e.text) || text_target_text(&c.ui, e.text) || text_event(&c.ui, e.text) || time_type(&c.ui, e.text) || type_ahead_text(&c.ui, e.text) do c.needs_frame = true
 			case platform.Ev_Ime:
 				c := ctx_for(&rt, e.surface)
 				if c == nil do continue
@@ -3168,6 +3169,7 @@ surface_frames :: proc(rt: ^Runtime($State, $Msg), c: ^Surface_Ctx(Msg)) {
 		c.needs_frame = false
 		keyboard_restore(b, c) // the surface said it wanted no keyboard; it is clickable again from here
 		terminal_tick(&c.ui) // a terminal laid out at a new size: its app resizes the pty
+		if text_target_follow(&c.ui.tree) do c.needs_frame = true // a caret typed or moved out of sight, now its place is laid out
 	}
 	for p in c.popups do if pin, due := popup_take_held(p, clock_ms(&p.fc)); due { // placed, or waited long enough: the frame it held
 		p.fc.pin_ms = pin

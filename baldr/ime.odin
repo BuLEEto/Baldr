@@ -158,6 +158,7 @@ ime_apply :: proc(ui: ^Ui($Msg), ev: Ime_Event) -> bool {
 		ime_show(t, n, ev.preedit, ev.cursor_begin, ev.cursor_end)
 		did = true
 	}
+	text_target_compose(ui, n) // after the text it came with
 	ime_moved(t, .Input_Method)
 	if did do ask_rebuild(ui) // the field draws the composition from its own copy
 	return did
@@ -168,6 +169,7 @@ ime_apply :: proc(ui: ^Ui($Msg), ev: Ime_Event) -> bool {
 @(private)
 ime_insert :: proc(ui: ^Ui($Msg), n: Node, text: string) -> bool {
 	if term_commit(ui, n, text) do return true // a terminal: the program gets it as typed
+	if text_target_commit(ui, n, text) do return true // the app's own text
 	if text_area_commit(ui, n, text) do return true
 	return input_put(ui, n, text)
 }
@@ -177,6 +179,7 @@ ime_insert :: proc(ui: ^Ui($Msg), n: Node, text: string) -> bool {
 // commit replaces it, as typing would).
 @(private)
 ime_delete_around :: proc(ui: ^Ui($Msg), n: Node, before, after: int) -> bool {
+	if text_target_delete_around(ui, n, before, after) do return true
 	if text_area_delete_around(ui, n, before, after) do return true
 	return text_input_delete_around(ui, n, before, after)
 }
@@ -219,6 +222,10 @@ ime_info :: proc(t: ^Tree) -> (info: Ime_Info) {
 		src := input_src(s)
 		info.surrounding, info.cursor, info.anchor = ime_window(src, s.caret, s.anchor)
 		info.caret = input_caret_rect(t, n, d, s)
+		return
+	}
+	if st, ok := &t.text_targets[n]; ok {
+		text_target_ime(t, n, d, st, &info)
 		return
 	}
 	if st, ok := &t.terminals[n]; ok {

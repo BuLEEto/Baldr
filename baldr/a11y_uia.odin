@@ -669,7 +669,7 @@ uia_get_property :: proc "system" (this: rawptr, prop: i32, out: ^VARIANT) -> wi
 	case UIA_PROP_NAME:
 		// A static's words are its name on Windows, where on macOS they are
 		// its value: UIA has no separate "value" for read-only text.
-		uia_put_bstr(out, obj.name if len(obj.name) > 0 else obj.value_text)
+		uia_put_bstr(out, obj.name if len(obj.name) > 0 || obj.role != .Static else obj.value_text)
 	case UIA_PROP_HELP_TEXT:
 		uia_put_bstr(out, obj.describe)
 	case UIA_PROP_AUTOMATION_ID:

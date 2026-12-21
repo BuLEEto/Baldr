@@ -99,6 +99,7 @@ typing_takes :: proc(ui: ^Ui($Msg), key: Key, mods: Mods) -> bool {
 	t := &ui.tree
 	if _, _, _, is_field := focused_input(t); is_field do return true
 	if _, _, area, is_area := focused_area(t); is_area do return !area.readonly
+	if _, st, is_target := target_focused(t); is_target do return !st.readonly
 	if tp, is_time := t.times[t.focus]; is_time { // time_type: digits, and A / P for the period
 		if d := node_get(t, t.focus); d == nil || .Disabled in d.flags do return false
 		if tp.cursor == .Period do return true

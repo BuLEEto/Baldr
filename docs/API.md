@@ -11640,6 +11640,57 @@ sanitize_input :: proc(s: string, allocator := context.temp_allocator) -> string
 
 sanitize_input drops the characters a single-line field cannot hold — C0 and C1 control characters, including newlines and tabs — keeping every other byte (invalid UTF-8 included; the buffer and iterators tolerate it). Returns `s` itself when nothing had to go; otherwise a copy in `allocator` (temp memory by default).
 
+## text_target.odin
+
+text_target: typing into a node the app draws itself — a page of a document, a cell of a sheet, a label on a drawing.
+
+The words, the caret, the selection and undo are the app's. What the node gets is everything else a text field has: typed text, dead keys, an input method composing at the caret, the keys that move and delete, and a screen reader that reads the text, follows the caret and can type.
+
+The app is told what to do to its own text and never where: `on_text` replaces the selection as the app knows it. Two letters can arrive before the view is built again, and a position worked out from the last build would put the second before the first.
+
+### `Composition`
+
+```odin
+Composition :: struct {
+	text:   string,
+	lo, hi: int,
+}
+```
+
+Composition is what an input method is composing in a text_target, sent to `on_compose` whenever it changes: shown at the caret, underlined, and never part of the text. `text` is "" when it stops; it lives while the message is handled. `lo` and `hi` are the method's own cursor, bytes into `text`, with the part between them the one being chosen; both are -1 when it shows none.
+
+### `Delete_Around`
+
+```odin
+Delete_Around :: struct {
+	before, after: int,
+}
+```
+
+Delete_Around is text an input method takes back: `before` bytes ahead of the selection and `after` bytes past it. The selection itself stays.
+
+### `Text_Range`
+
+```odin
+Text_Range :: struct {
+	anchor, caret: int,
+}
+```
+
+Text_Range is a selection asked for by a screen reader, in bytes of the text the text_target was given. Equal, they are a caret.
+
+### `text_target`
+
+```odin
+text_target :: proc(ui: ^Ui($Msg), n: Node, text: string, caret, anchor: int, on_text: Handler(Msg, string),
+	on_key: Handler(Msg, Key_Press) = nil, keys: []Key = nil, on_compose: Handler(Msg, Composition) = nil,
+	on_delete: Handler(Msg, Delete_Around) = nil, on_select: Handler(Msg, Text_Range) = nil, paragraph: u64 = 0,
+	caret_rect: Rect = {}, caret_in: Node = NODE_NONE, caret_ink: Color = {}, multiline := true, readonly := false,
+	disabled := false, label: string = "")
+```
+
+text_target makes node `n` a place to type, as a text field is one, while the app keeps the text and draws it. Call it every build with what is true now; a nil `on_text` stops it.  `text` is the paragraph the caret is in, without what is being composed, with `caret` and `anchor` as bytes into it. An input method and a screen reader read it, so give the paragraph and not the whole document, and say which one it is with `paragraph`: when that changes the caret has moved to other words, where a change under the same number is an edit to be read out.  While it has the keyboard, `on_text` hears text to put in place of the selection: typed, committed by an input method, or typed by a reader (whose deletions are a selection and then ""). `on_key` hears the `keys` it names, repeats included, or TEXT_TARGET_KEYS; any other goes on to the window, and so does a chord with Ctrl, Alt or Super that the window binds with `shortcut`. A letter in `keys` is heard only in such a chord: on its own it is text. `on_compose` and `on_delete` are an input method's, and `on_select` a reader's (without it a reader can read and not edit).  `caret_rect` is where the caret is, measured from `caret_in`, a node built inside `n` (the page or paragraph it stands on), or from `n` itself. Named that way it needs no scroll offset and stays right as the view scrolls. It is where an input method puts its window; the toolkit draws the caret there, blinking as the desktop asks, and scrolls it into view when a key or typing moved it. A width of 0 is the theme's, `caret_ink` with no alpha the theme's colour: give one on a page of the app's own colour. With a height of 0 there is no caret, and the focus ring shows instead.  `multiline` keeps line breaks in what a reader or an input method types. `readonly` takes the keys and is read, and takes no text. For clicks and drags use `pointer_samples`; a press on `n` gives it the keyboard.  page := baldr.typeset_view(ui, &p.set, scale = s.zoom) baldr.text_target(ui, doc, p.text, s.caret, s.anchor, on_text = typed, on_key = key, on_compose = composing, on_delete = take_back, on_select = select, paragraph = p.id, caret_rect = caret_on(p, s), caret_in = page, label = s.title)
+
 ## theme_icon.odin
 
 Theme icons: an icon from the desktop's icon theme by name, found and decoded on a worker thread (SVG through svg_render, PNG, XPM) and drawn from the glyph atlas once ready; its space is kept meanwhile, and a size of it already loaded stands in, scaled, as does its picture from before the icon theme changed. An icon whose colours the desktop sets (symbolic, or styled with currentColor or KDE's ColorScheme classes) is drawn in the node's colour and follows it: one that takes only the text colour becomes a mask, tinted as it is drawn; one that also uses the accent or status colours is rendered again for each colour it is shown in. A full-colour icon keeps its own colours. The icon theme is the desktop's (the settings portal, else GTK's or KDE's settings), and a new theme, or a change to its files, shows without a restart.

@@ -486,8 +486,8 @@ axm_value :: proc "c" (self: ObjC.id, cmd: ObjC.SEL) -> ObjC.id {
 	obj, have := ax_obj_of(self)
 	if !have do return nil
 	#partial switch obj.role {
-	case .Static, .Label, .Heading:
-		return ObjC.id(ax_autorelease_str(obj.name))
+	case .Static, .Label, .Heading: // a body of text is worth its words, and its name is the label
+		return ObjC.id(ax_autorelease_str(obj.value_text if len(obj.value_text) > 0 else obj.name))
 	case .Check_Box, .Radio_Button, .Toggle_Button:
 		v := i32(0)
 		if .Indeterminate in obj.flags { v = 2 } else if .Checked in obj.flags || .Pressed in obj.flags { v = 1 }

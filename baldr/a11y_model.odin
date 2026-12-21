@@ -199,6 +199,7 @@ A11y_Act :: enum {
 	Focus, // move the keyboard focus to it
 	Edit,  // replace text in it, as typing would (a11y.edit says what)
 	Clip,  // cut, copy or paste in it (a11y.clip says which)
+	Select, // select in text that is the app's own (a11y.select says what)
 	Wake,  // something changed under us: build a frame
 }
 
@@ -409,6 +410,11 @@ A11y :: struct {
 		node: Node,
 		act:  A11y_Clip,
 		want: bool,
+	},
+	select: struct {
+		node:          Node,
+		anchor, caret: int,
+		want:          bool,
 	},
 	live_said:     map[u64]string, // what each live region last said out loud (a11y_events.odin)
 	// …and about every object it has asked us for (a11y_changes.odin)
@@ -759,6 +765,10 @@ a11y_obj :: proc(id: u64) -> (out: A11y_Obj, ok: bool) {
 		out.value_step = f64(access_value_step(t, n, d))
 		out.value_text = d.access.value_text // a slider's formatted value ("3:25"), when it has one
 	}
+	if out.has_text { // …though macOS and Windows ask for the value of a field too
+		out.value_text = d.access.value_text
+		if st, is_target := &t.text_targets[n]; is_target do out.value_text, _, _ = target_told(st)
+	}
 	a11y_seen_record(id, t, n, out) // the reader is holding this one now
 	return out, true
 }
@@ -796,6 +806,7 @@ a11y_has_text :: proc(t: ^Tree, n: Node, d: ^Node_Data) -> bool {
 	case .Text: return len(d.access.value_text) > 0
 	}
 	if _, is_area := t.areas[n]; is_area do return true
+	if n in t.text_targets || n in t.terminals do return true
 	return false
 }
 
@@ -863,6 +874,13 @@ a11y_obj_text :: proc(id: u64) -> (out: A11y_Text, ok: bool) {
 		out.sel_lo = input_display_off(s, src, min(s.caret, s.anchor))
 		out.sel_hi = input_display_off(s, src, max(s.caret, s.anchor))
 		out.editable = .Readonly not_in d.access.states
+		return out, true
+	}
+	if st, is_target := &t.text_targets[n]; is_target {
+		text, caret, anchor := target_told(st)
+		out.text, out.caret = text, caret
+		out.sel_lo, out.sel_hi = min(caret, anchor), max(caret, anchor)
+		out.editable = !st.readonly && st.selects
 		return out, true
 	}
 	if st, is_term := &t.terminals[n]; is_term { // the screen, a line a row, the caret at its cursor
@@ -939,6 +957,7 @@ a11y_editable :: proc(t: ^Tree, n: Node, d: ^Node_Data) -> bool {
 	if .Disabled in d.flags || .Readonly in d.access.states do return false
 	if s, is_area := &t.areas[n]; is_area do return !s.readonly
 	if _, is_input := t.inputs[n]; is_input do return true
+	if st, is_target := &t.text_targets[n]; is_target do return !st.readonly && st.selects
 	return false
 }
 
@@ -962,7 +981,18 @@ a11y_select_range :: proc(id: u64, from, to: int) -> bool {
 		s.caret = document_pos_at(s.doc, to)
 		return a11y_act(window, n, .Wake)
 	}
+	if n in t.text_targets do return a11y_ask_select(window, n, from, to)
 	return false
+}
+
+// a11y_ask_select asks the app for a selection in text it keeps itself, which
+// only the run loop can do.
+@(private)
+a11y_ask_select :: proc(window: int, n: Node, anchor, caret: int) -> bool {
+	a11y.select = {node = n, anchor = anchor, caret = caret, want = true}
+	done := a11y_act(window, n, .Select)
+	a11y.select = {}
+	return done
 }
 
 // a11y_edit is a reader typing on someone's behalf: the same edit typing
@@ -1016,6 +1046,7 @@ a11y_set_caret :: proc(id: u64, byte_off: int) -> bool {
 		s.caret, s.anchor = p, p
 		return a11y_act(window, n, .Wake)
 	}
+	if n in t.text_targets do return a11y_ask_select(window, n, byte_off, byte_off)
 	return false
 }
 
@@ -1030,6 +1061,7 @@ a11y_role_of :: proc(t: ^Tree, n: Node, d: ^Node_Data) -> A11y_Role {
 	#partial switch d.access.role {
 	case .Text_Input, .Search_Box:
 		if _, is_area := t.areas[n]; is_area do return .Document
+		if st, is_target := &t.text_targets[n]; is_target && st.multiline do return .Document
 		if s, is_input := t.inputs[n]; is_input && s.password do return .Password
 	case .Menu_Item:
 		if .Radio_Item in d.flags do return .Radio_Menu_Item
@@ -1145,7 +1177,9 @@ a11y_flags :: proc(t: ^Tree, n: Node, d: ^Node_Data) -> (out: A11y_Flags) {
 		if .Readonly not_in s do out += {.Editable}
 		// a reader moves through a document by line and through a field by
 		// character: it needs to be told which this is
-		if _, is_area := t.areas[n]; is_area { out += {.Multi_Line} } else { out += {.Single_Line} }
+		_, lines := t.areas[n]
+		if st, is_target := &t.text_targets[n]; is_target do lines = st.multiline
+		if lines { out += {.Multi_Line} } else { out += {.Single_Line} }
 	}
 	return
 }
@@ -1176,7 +1210,15 @@ a11y_apply_edit :: proc(ui: ^Ui($Msg), n: Node) -> bool {
 		area_replace(ui, n, s, a, b, sanitize_input(e.text))
 		return true
 	}
-	return false
+	return text_target_edit(ui, n, e.from, e.to, e.text)
+}
+
+// a11y_apply_select asks the app for the selection the bridge asked for.
+@(private)
+a11y_apply_select :: proc(ui: ^Ui($Msg), n: Node) -> bool {
+	s := a11y.select
+	if !s.want || s.node != n do return false
+	return text_target_select(ui, n, s.anchor, s.caret)
 }
 
 // a11y_apply_clip does one of the clipboard actions, as the widget's own
@@ -1218,5 +1260,5 @@ a11y_apply_clip :: proc(ui: ^Ui($Msg), n: Node) -> bool {
 			return true
 		}
 	}
-	return false
+	return text_target_clip(ui, n, c.act)
 }

@@ -281,6 +281,8 @@ Tree :: struct {
 	sparklines:   map[Node]Sparkline_Kept, // sparklines' values, kept for paint (widget_sparkline.odin)
 	lines_data:   map[Node]Lines_Kept,   // polylines drawn over a node, kept for paint (widget_lines.odin)
 	terminals:    map[Node]Term_State, // terminals: the screen shown and each row's drawing (widget_terminal.odin)
+	text_targets: map[Node]Text_Target_State, // nodes of the app's that take typing (text_target.odin)
+	caret_hosts:  map[Node]Node,       // …and the node each one's caret is drawn over → the text_target
 	reveals:      map[Node]Reveal,       // nodes shown only while what they belong to is hovered or focused (reveal.odin)
 	reveals_built: map[Node]bool,        // …asked for by the build in progress
 	hover:        Node,                  // the node the pointer is over, as the Ui's hover (reveal.odin reads it while painting)
@@ -440,6 +442,8 @@ tree_init :: proc(t: ^Tree, allocator := context.allocator) {
 	t.exiting = make([dynamic]Node, allocator)
 	t.inputs = make(map[Node]Text_Input_State, allocator) // text_input hook
 	t.terminals = make(map[Node]Term_State, allocator)
+	t.text_targets = make(map[Node]Text_Target_State, allocator)
+	t.caret_hosts = make(map[Node]Node, allocator)
 	t.primary_pending = NODE_NONE
 	t.measure_text = measure_text_mono
 	t.theme = theme_dark()
@@ -578,6 +582,7 @@ tree_destroy :: proc(t: ^Tree) {
 	delete(t.primary_sent, t.allocator)
 	for n, _ in t.terminals do term_free(t, n)
 	delete(t.terminals)
+	text_targets_destroy(t)
 	delete(t.reveals)
 	delete(t.reveals_built)
 	delete(t.timers)
@@ -700,6 +705,7 @@ node_free_rec :: proc(t: ^Tree, n: Node) {
 	sparkline_free(t, n)
 	lines_node_free(t, n) // …and a lines node's points (widget_lines.odin)
 	term_free(t, n)
+	text_target_free(t, n)
 	delete_key(&t.reveals, n)
 	graph_free(t, n) // …and a graph's nodes and wires (widget_graph.odin)
 	delete_key(&t.chrome, n)

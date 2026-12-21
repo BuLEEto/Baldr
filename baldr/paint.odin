@@ -345,6 +345,11 @@ emit_node :: proc(t: ^Tree, n: Node, l: ^Layer, is_layer_root: bool, clip: Rect,
 		g := GLOW_OVERHANG
 		bounds = rect_union(bounds, Rect{d.abs.x - g, d.abs.y - g, d.abs.w + 2 * g, d.abs.h + 2 * g})
 	}
+	caret, caret_of, has_caret := Rect{}, (^Text_Target_State)(nil), false
+	if len(t.caret_hosts) > 0 { // a caret at a line's very end stands past the node's edge
+		caret, caret_of, has_caret = host_caret(t, n)
+		if has_caret do bounds = rect_union(bounds, Rect{caret.x - 1, caret.y - 1, caret.w + 2, caret.h + 2})
+	}
 	bounds.x += sh.x
 	bounds.y += sh.y
 	if !rect_intersects(bounds, clip) {
@@ -488,6 +493,11 @@ emit_node :: proc(t: ^Tree, n: Node, l: ^Layer, is_layer_root: bool, clip: Rect,
 		child_clip = rect_clip(clip, cut)
 	}
 	if _, ok := d.kind.(Text_Input_Kind); ok do paint_text_input(t, n, d, l) // text_input hook
+	if has_caret {
+		caret.x += sh.x
+		caret.y += sh.y
+		caret_painted(t, caret)
+	}
 	if blink_only {
 		r := rect_clip(t.blink_rect if t.blink_said else bounds, clip) // a painter that did not say is presented whole
 		if t.debug_damage && !t.damage_off do damage_log(t, n, "caret", r)
@@ -501,6 +511,10 @@ emit_node :: proc(t: ^Tree, n: Node, l: ^Layer, is_layer_root: bool, clip: Rect,
 	if len(t.button_badges) > 0 do paint_button_badge(t, n, d, l, op, dim, sh) // a button's badge, over its icon
 	if len(t.button_progress) > 0 do paint_button_progress(t, n, d, l, op, dim, sh) // …and its progress, across the icon's bottom
 	if ck, ok := d.kind.(Custom_Kind); ok && ck.paint_over != nil do ck.paint_over(t, n, d, l)
+	if has_caret {
+		t.paint_opacity = op // the children left their own
+		paint_host_caret(t, n, l, caret, caret_of)
+	}
 	if .Scroll_V in d.flags do emit_scrollbar(t, n, l)
 	if .Scroll_H in d.flags {
 		// A surface that scrolls both ways gets a bar along its bottom too.

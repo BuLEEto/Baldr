@@ -28,6 +28,7 @@ A11y_Watch :: struct {
 	selected:   u64, // its selection's version, so a different set is heard, not only a different size
 	has_sel:    bool,
 	version:    u64, // the widget's own change counter, where it has one
+	part:       u64, // which of its paragraphs a text_target gave
 	flags:      A11y_Flags,
 	name:       string, // owned
 	describe:   string, // owned
@@ -192,6 +193,7 @@ a11y_watch_take :: proc(window: int, n: Node, id: u64) {
 		a11y.watch.have_text = true
 		a11y.watch.text = strings.clone(info.text)
 		a11y.watch.version = a11y_text_version(t, n)
+		a11y.watch.part = a11y_text_part(t, n)
 		a11y.watch.caret = a11y_char_off(info.text, info.caret)
 		a11y.watch.sel_lo = a11y_char_off(info.text, info.sel_lo)
 		a11y.watch.sel_hi = a11y_char_off(info.text, info.sel_hi)
@@ -249,8 +251,14 @@ a11y_watch_diff :: proc(window: int, n: Node, id: u64) {
 	// enough to compare.
 	version := a11y_text_version(t, n)
 	changed := version != w.version if version != 0 else info.text != w.text
-	if changed {
-		at, removed, added := a11y_text_delta(w.text, info.text)
+	// A caret gone to another paragraph is a move and not an edit: saying one
+	// paragraph was deleted and the next typed would have both read out.
+	part := a11y_text_part(t, n)
+	elsewhere := part != w.part
+	w.part = part
+	if changed || elsewhere {
+		at, removed, added: int
+		if !elsewhere do at, removed, added = a11y_text_delta(w.text, info.text)
 		if removed > 0 {
 			from, to := a11y_byte_off(w.text, at), a11y_byte_off(w.text, at + removed)
 			// what went, so a reader can say it
@@ -265,7 +273,7 @@ a11y_watch_diff :: proc(window: int, n: Node, id: u64) {
 		w.have_text = true
 		w.version = version
 	}
-	if caret := a11y_char_off(info.text, info.caret); caret != w.caret {
+	if caret := a11y_char_off(info.text, info.caret); caret != w.caret || elsewhere {
 		a11y_say(Said_Caret{id = id, at = caret})
 		w.caret = caret
 	}
@@ -283,6 +291,15 @@ a11y_watch_diff :: proc(window: int, n: Node, id: u64) {
 a11y_text_version :: proc(t: ^Tree, n: Node) -> u64 {
 	if s, is_area := &t.areas[n]; is_area && s.doc != nil do return u64(s.doc.version) + 1
 	if s, is_view := &t.md_views[n]; is_view && s.md != nil do return s.md.rev + 1 // a reply grows by the token
+	if st, is_target := &t.text_targets[n]; is_target do return st.rev + 1
+	return 0
+}
+
+// a11y_text_part is which of its paragraphs a text_target is giving; 0 for
+// everything that gives all it holds.
+@(private)
+a11y_text_part :: proc(t: ^Tree, n: Node) -> u64 {
+	if st, is_target := &t.text_targets[n]; is_target do return st.paragraph
 	return 0
 }
 

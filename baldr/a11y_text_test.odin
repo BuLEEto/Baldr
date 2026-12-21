@@ -56,6 +56,56 @@ a11y_reads_an_entrys_text_and_caret :: proc(t: ^testing.T) {
 	testing.expect_value(t, a11y_char_off(info.text, a11y_byte_off(info.text, 4)), 4)
 }
 
+// What a field holds is its value too, which is where macOS and Windows look
+// for it. A password's is what is drawn: its bullets.
+@(test)
+a_fields_value_is_what_it_holds :: proc(t: ^testing.T) {
+	ui: Ui(Test_Msg)
+	ui_init(&ui)
+	defer ui_destroy(&ui)
+	value, secret := text_make("Ada"), text_make("abc")
+	defer { text_destroy(&value); text_destroy(&secret) }
+	begin_view(&ui)
+	field := text_input(&ui, &value, label = "Name")
+	hidden := text_input(&ui, &secret, label = "Password", password = true)
+	end_view(&ui)
+	frame(&ui.tree, {400, 200})
+	with_window(&ui)
+	defer a11y_test_reset()
+	id, _ := a11y_id(0, field)
+	n, _ := a11y_obj(id)
+	testing.expect_value(t, n.value_text, "Ada")
+	id, _ = a11y_id(0, hidden)
+	n, _ = a11y_obj(id)
+	testing.expect_value(t, n.value_text, "•••")
+}
+
+// A terminal's screen is text to read, not a quantity with a number.
+@(test)
+a_terminals_screen_is_text_to_a_reader :: proc(t: ^testing.T) {
+	ui: Ui(Test_Msg)
+	ui_init(&ui)
+	defer ui_destroy(&ui)
+	screen: Term_Screen
+	term_screen_resize(&screen, 10, 2)
+	defer term_screen_destroy(&screen)
+	for r, i in "ls" do screen.cells[i].text[0] = r
+	term_touch_all(&screen)
+	with_window(&ui)
+	said := make([dynamic]A11y_Said, context.temp_allocator)
+	a11y_test_watch(&said) // a screen is made into text only while somebody listens
+	defer a11y_test_reset()
+	begin_view(&ui)
+	term := terminal(&ui, &screen, label = "shell")
+	end_view(&ui)
+	frame(&ui.tree, {400, 200})
+	id, _ := a11y_id(0, term)
+	n, _ := a11y_obj(id)
+	testing.expect(t, n.has_text && !n.has_value && !n.editable, "text, read only")
+	info, _ := a11y_obj_text(id)
+	testing.expect(t, strings.has_prefix(info.text, "ls"), "what is on the screen")
+}
+
 @(test)
 a11y_reads_an_editors_text_across_its_lines :: proc(t: ^testing.T) {
 	ui: Ui(Test_Msg)
@@ -240,6 +290,7 @@ with_acting_window :: proc(ui: ^Ui(Test_Msg)) {
 		case .Focus: return set_focus(&c.ui.tree, n, true)
 		case .Edit:  return a11y_apply_edit(c.ui, n)
 		case .Clip:  return a11y_apply_clip(c.ui, n)
+		case .Select: return a11y_apply_select(c.ui, n)
 		case .Wake:  return true
 		}
 		return false

@@ -165,6 +165,7 @@ set_focus :: proc(t: ^Tree, n: Node, visible: bool) -> (changed: bool) {
 			old.flags -= {.Focused}
 			old.access.states -= {.Focused}
 			mark_paint_dirty(t, t.focus)
+			target_focus_moved(t, t.focus)
 		}
 		if t.ime.node != NODE_NONE && t.ime.node != n do ime_clear(t) // a composition belongs to the field it started in
 		reveals_touch(t, t.focus, n) // focus inside an owner reveals what it holds
@@ -173,6 +174,7 @@ set_focus :: proc(t: ^Tree, n: Node, visible: bool) -> (changed: bool) {
 			d.flags += {.Focused}
 			d.access.states += {.Focused}
 			mark_paint_dirty(t, n)
+			target_focus_moved(t, n)
 		}
 		changed = true
 	}
@@ -253,6 +255,7 @@ key_event :: proc(ui: ^Ui($Msg), key: Key, pressed: bool, mods: Mods) -> (consum
 	if sel_scope_key(ui, key, mods) do return true // a selection across views: Ctrl+C copies the lot, Escape lets it go
 	if md_view_key(ui, key, mods) do return true // a focused markdown view: Ctrl+A, Ctrl+C, Escape
 	if styled_key(ui, key, mods) do return true // …and a focused styled paragraph: Ctrl+A, Ctrl+C
+	if text_target_key(ui, key, mods) do return true // a node of the app's that takes typing
 	if text_area_key(ui, key, mods) { // a focused text area sees keys first
 		if .Shift in mods || (key == .A && .Ctrl in mods) do primary_mark(t, t.focus) // a selection the person made
 		return true

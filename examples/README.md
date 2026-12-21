@@ -75,6 +75,7 @@ Read them in this order and you have met most of what an app is made of:
 | `32_chat` | a chat that follows its newest message: rows of different heights, stable keys |
 | `33_reading` | a page in its own colours (Paper, Sepia, Night), its controls included |
 | `34_mentions` | a field whose `@` offers completions |
+| `40_page_editor` | typing on a page the app sets and draws itself (`text_target`), with an input method and a screen reader |
 
 ### Drawing, data and pictures
 

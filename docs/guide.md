@@ -407,7 +407,8 @@ The vocabulary is fixed, so the same name means the same thing everywhere:
 `on_click`, `on_change`, `on_submit`, `on_cancel`, `on_hover`, `on_key`,
 `on_context`, `on_middle_click`, `on_scroll`, `on_double_click`, `on_commit`
 (a value let go of or stepped to by a key), `on_samples` (every pointer and
-pen sample), `on_text` (text an input method committed), `on_paste_other` (a
+pen sample), `on_text` (text to put in: typed, or committed by an input
+method), `on_compose` (what one is composing), `on_paste_other` (a
 paste that brought a picture or files instead of text), `on_resize`,
 `on_event` (a node that reports several kinds of thing), `on_state` (what the
 *desktop* did to the surface).

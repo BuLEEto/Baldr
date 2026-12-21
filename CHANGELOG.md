@@ -50,6 +50,11 @@ version may break the API; every break is listed here.
   program that made it does.
 - `scale` on `typeset_view` and `typeset_view_line_at`: a page set once and
   drawn at any zoom, its glyphs rasterised at the size they show.
+- `text_target` makes a node the app draws itself somewhere to type: a
+  document's page, a sheet's cell. The app keeps the text and hears what to put
+  in, take back or select, from the keyboard, an input method or a screen
+  reader; the toolkit draws the caret, blinks it and keeps it in view.
+  `examples/40_page_editor` is one.
 
 ### Changed
 
@@ -82,6 +87,10 @@ version may break the API; every break is listed here.
 
 ### Fixed
 
+- On macOS the value a screen reader is given for a field or an editor was always
+  empty. It is the text now, and a paragraph's is its words.
+- A `terminal` offers its screen to screen readers as text. It was never listed
+  as having any.
 - Text over 512 device pixels an em was not drawn at all, nor was a glyph wider
   than an atlas page: a large clock on a dense screen, a title zoomed into.
 - A bar's popover, menu or submenu could fail to open, or open and not be drawn,

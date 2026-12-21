@@ -190,6 +190,7 @@ Ui :: struct($Msg: typeid) {
 	pointer_areas: map[Node]Pointer_Area(Msg), // plain nodes that take the wheel, a double-click and a cursor (pointer_area.odin)
 	sample_areas: map[Node]Sample_Area(Msg), // nodes that hear every pointer and pen sample (pointer_samples.odin)
 	term_handlers: map[Node]Term_Handlers(Msg), // terminals: what their keys, text and size go to (widget_terminal.odin)
+	target_handlers: map[Node]Text_Target_Handlers(Msg), // …and the app's own nodes that take typing (text_target.odin)
 	term_pending: Term_Pending,             // a key a terminal hears once its text (if any) has come
 	key_holds:  map[Node]Key_Hold_Area(Msg), // nodes that hear chosen keys held and let go (key_hold.odin)
 	custom_keys: map[Node]Custom_Keys(Msg), // custom widgets' keys while focused (widget_custom.odin)
@@ -234,6 +235,7 @@ ui_init :: proc(ui: ^Ui($Msg), allocator := context.allocator) {
 	ui.pointer_areas = make(map[Node]Pointer_Area(Msg), allocator)
 	ui.sample_areas = make(map[Node]Sample_Area(Msg), allocator)
 	ui.term_handlers = make(map[Node]Term_Handlers(Msg), allocator)
+	ui.target_handlers = make(map[Node]Text_Target_Handlers(Msg), allocator)
 	ui.key_holds = make(map[Node]Key_Hold_Area(Msg), allocator)
 	ui.custom_keys = make(map[Node]Custom_Keys(Msg), allocator)
 	ui.option_of = make(map[Node]Node, allocator)
@@ -311,6 +313,7 @@ ui_destroy :: proc(ui: ^Ui($Msg)) {
 	for _, &a in ui.sample_areas do delete(a.samples)
 	delete(ui.sample_areas)
 	delete(ui.term_handlers)
+	delete(ui.target_handlers)
 	for _, &a in ui.key_holds {
 		delete(a.keys)
 		delete(a.held)
@@ -615,6 +618,7 @@ ui_after_events :: proc(ui: ^Ui($Msg), at_ms: f64) {
 	breadcrumbs_tick(ui)
 	terminal_tick(ui) // the grid a terminal holds after the latest layout
 	focus_tick(ui) // the nodes that asked to hear the keyboard arrive or leave
+	text_target_tick(ui) // …and a composition left behind when it went
 	if !ui.build_pending {
 		ime_sync(ui)     // what the focused field tells an input method, when it changed
 		primary_sync(ui) // what the person selected, for a middle click anywhere
@@ -779,6 +783,7 @@ forget_subtree :: proc(ui: ^Ui($Msg), n: Node) {
 	track_forget(ui, n)
 	samples_forget(ui, n)
 	delete_key(&ui.term_handlers, n)
+	delete_key(&ui.target_handlers, n)
 	if ui.term_pending.node == n do ui.term_pending = {}
 	key_holds_forget(ui, n)
 	custom_keys_forget(ui, n)
