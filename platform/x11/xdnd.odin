@@ -247,7 +247,7 @@ drag_receive :: proc(b: ^platform.Backend, mime: string) -> bool {
 // our window, or refused. Called from the SelectionNotify the pump hands on.
 @(private)
 drop_answered :: proc(x: ^X11, e: ^Selection_Notify_Event) -> bool {
-	if !x.xdnd.waiting || e.property != x.atoms.baldr_drop do return false
+	if !x.xdnd.waiting || e.selection != x.atoms.xdnd_selection || (e.property != x.atoms.baldr_drop && e.property != ATOM_NONE) do return false
 	x.xdnd.waiting = false
 	if e.property == ATOM_NONE {
 		debugf(x, "XDND the source refused the conversion")

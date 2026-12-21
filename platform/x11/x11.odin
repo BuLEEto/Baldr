@@ -52,6 +52,7 @@ Atoms :: struct {
 	incr:            Atom,
 	baldr_selection: Atom, // the property a paste's answer is written onto
 	baldr_drop:      Atom, // …and a drop's, which is asked for without waiting
+	baldr_html:      Atom, // …and the formatted form's: one given up on part way cannot reach the text of the next paste
 	net_active_window: Atom,
 	// XDND (xdnd.odin)
 	xdnd_aware:       Atom,
@@ -330,7 +331,7 @@ intern_atoms :: proc(x: ^X11) {
 		"XdndDrop", "XdndFinished", "XdndSelection", "XdndTypeList", "XdndActionCopy",
 		// A drop's answer goes on its own property, so a paste waiting on
 		// BALDR_SELECTION never takes a drop's reply; the two can overlap.
-		"BALDR_DROP",
+		"BALDR_DROP", "BALDR_HTML",
 	}
 	cookies: [len(names)]Intern_Atom_Cookie
 	for n, i in names {
@@ -357,7 +358,7 @@ intern_atoms :: proc(x: ^X11) {
 		xdnd_aware = out[16], xdnd_enter = out[17], xdnd_position = out[18],
 		xdnd_status = out[19], xdnd_leave = out[20], xdnd_drop = out[21],
 		xdnd_finished = out[22], xdnd_selection = out[23], xdnd_type_list = out[24],
-		xdnd_action_copy = out[25], baldr_drop = out[26],
+		xdnd_action_copy = out[25], baldr_drop = out[26], baldr_html = out[27],
 	}
 }
 

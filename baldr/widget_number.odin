@@ -9,14 +9,26 @@ package baldr
 // "Decrease <label>" and "Increase <label>".
 //
 //	baldr.number_input(ui, s.count, proc(e: baldr.Ev(f32)) -> Msg { return Set_Count{e.value} }, min = 0, max = 100, label = "Count")
+//
+// `steppers = .Stacked` puts the buttons inside the box, one over the other,
+// for a narrow panel. They are half a field tall, so a touchscreen, or a theme
+// with a `min_target`, keeps them beside it at a size that can be hit.
 
 import "base:builtin"
 import "base:runtime"
 import "core:fmt"
+import "core:math"
 import "core:strconv"
 import "core:strings"
 
 NUMBER_BUTTON :: f32(30)
+NUMBER_STACK_WIDTH :: f32(18) // stacked buttons, before the desktop's text scale…
+NUMBER_STACK_ICON  :: f32(12) // …and their chevrons
+@(private) NUMBER_STACK_INSET :: f32(2) // between the frame and the buttons, so their hover wash clears it
+
+// Number_Steppers is where a number_input's buttons are: − and + beside the
+// box, or a chevron up over a chevron down inside its end.
+Number_Steppers :: enum u8 { Beside, Stacked }
 
 Spin_State :: struct {
 	text:     Text, // the field's buffer, owned here
@@ -43,7 +55,8 @@ spin_state_free :: proc(t: ^Tree, sp: ^Spin_State) {
 }
 
 number_input :: proc(ui: ^Ui($Msg), value: f32, on_change: Handler(Msg, f32) = nil, min: f32 = -3.4e38, max: f32 = 3.4e38,
-	step: f32 = 1, label: string = "", width: f32 = 150, disabled := false, tag: u64 = 0, key: u64 = 0, loc := #caller_location) -> Node {
+	step: f32 = 1, label: string = "", width: f32 = 150, disabled := false,
+	steppers := Number_Steppers.Beside, tag: u64 = 0, key: u64 = 0, loc := #caller_location) -> Node {
 	t := &ui.tree
 	lk := field_look(&t.theme)
 	n, created := reconcile_child(ui, .Box, key, loc)
@@ -56,8 +69,13 @@ number_input :: proc(ui: ^Ui($Msg), value: f32, on_change: Handler(Msg, f32) = n
 		t.spins[n] = sp
 	}
 	d.tag = tag
-	set_layout(t, n, Layout_Props{axis = .Row, align = .Center, gap = lk.stepper.gap, width = width})
 	sp := t.spins[n]
+	stacked := steppers == .Stacked && target_min(t) == {}
+	if stacked {
+		set_layout(t, n, Layout_Props{axis = .Row, align = .Center, width = width, padding = {0, NUMBER_STACK_INSET, 0, 0}})
+	} else {
+		set_layout(t, n, Layout_Props{axis = .Row, align = .Center, gap = lk.stepper.gap, width = width})
+	}
 	sp.min, sp.max, sp.step = min, max, builtin.max(step, 0)
 	sp.decimals = step_decimals(step)
 	if sp.label != label {
@@ -71,15 +89,32 @@ number_input :: proc(ui: ^Ui($Msg), value: f32, on_change: Handler(Msg, f32) = n
 	}
 	ui.on_number[n] = on_change
 	open_scope(ui, n, loc)
-	field := text_input(ui, &sp.text, label = label, flex = 1, disabled = disabled, tag = tag, loc = loc)
+	field := text_input(ui, &sp.text, label = label, flex = 1, disabled = disabled, quiet = stacked, tag = tag, loc = loc)
 	fd := node_get(t, field)
 	fd.access.role = .Spin_Button
 	fd.access.has_value = true
 	fd.access.value, fd.access.value_min, fd.access.value_max = sp.value, min, max
 	sp.field = field
 	t.spin_of[field] = n
-	spin_button(ui, &lk, n, -1, .Minus, spin_button_name("Decrease", label), disabled || sp.value <= min, 0x5B01, loc)
-	spin_button(ui, &lk, n, +1, .Plus, spin_button_name("Increase", label), disabled || sp.value >= max, 0x5B02, loc)
+	if stacked { field_frame_set(t, n, field, &lk, disabled) } else { field_frame_drop(t, n, field) }
+	less, more := spin_button_name("Decrease", label), spin_button_name("Increase", label)
+	at_min, at_max := disabled || sp.value <= min, disabled || sp.value >= max
+	if stacked {
+		col, made := reconcile_child(ui, .Box, 0x5B03, loc)
+		if made do node_get(t, col).access.role = .None
+		set_layout(t, col, Layout_Props{axis = .Column})
+		// Half of the field each, inside its frame.
+		s := &t.inputs[field]
+		tall := builtin.max(input_line_height(t, s.size, s.family) + lk.padding[0] + lk.padding[2], lk.min_height)
+		half := tall / 2 - NUMBER_STACK_INSET
+		open_scope(ui, col, loc)
+		spin_button(ui, &lk, n, +1, .Chevron_Up, more, at_max, 0x5B02, loc, half)
+		spin_button(ui, &lk, n, -1, .Chevron_Down, less, at_min, 0x5B01, loc, half)
+		close_scope(ui)
+	} else {
+		spin_button(ui, &lk, n, -1, .Minus, less, at_min, 0x5B01, loc)
+		spin_button(ui, &lk, n, +1, .Plus, more, at_max, 0x5B02, loc)
+	}
 	close_scope(ui)
 	return n
 }
@@ -89,8 +124,9 @@ spin_button_name :: proc(verb, label: string) -> string {
 	return fmt.tprintf("%s %s", verb, label) if label != "" else verb
 }
 
+// spin_button is one of the two: `half` a field tall inside it, or 0, beside it.
 @(private)
-spin_button :: proc(ui: ^Ui($Msg), lk: ^Field_Look, outer: Node, dir: int, ic: Icon, name: string, disabled: bool, key: u64, loc: runtime.Source_Code_Location) {
+spin_button :: proc(ui: ^Ui($Msg), lk: ^Field_Look, outer: Node, dir: int, ic: Icon, name: string, disabled: bool, key: u64, loc: runtime.Source_Code_Location, half: f32 = 0) {
 	t := &ui.tree
 	b, created := reconcile_child(ui, .Box, key, loc)
 	d := node_get(t, b)
@@ -101,13 +137,22 @@ spin_button :: proc(ui: ^Ui($Msg), lk: ^Field_Look, outer: Node, dir: int, ic: I
 	set_name(t, b, name)
 	set_disabled(t, b, disabled)
 	ui.spin_step[b] = {outer = outer, dir = dir}
-	set_layout(t, b, Layout_Props{axis = .Row, align = .Center, justify = .Center, width = lk.stepper.size, height = lk.stepper.size})
 	st := d.style
-	st.radius = lk.stepper.radius
-	st.bg = lk.stepper.fill
+	stacked := half > 0
+	if stacked {
+		set_layout(t, b, Layout_Props{axis = .Row, align = .Center, justify = .Center, width = math.round(lk.stepper.stack_width * tree_text_scale(t)), height = half})
+		st.radius, st.bg = lk.compact.radius, {}
+	} else {
+		set_layout(t, b, Layout_Props{axis = .Row, align = .Center, justify = .Center, width = lk.stepper.size, height = lk.stepper.size})
+		st.radius, st.bg = lk.stepper.radius, lk.stepper.fill
+	}
 	set_style(t, b, st)
 	open_scope(ui, b, loc)
-	baldr_icon(ui, ic, lk.icon_size, lk.stepper.ink, loc)
+	if stacked {
+		baldr_icon(ui, ic, math.round(lk.stepper.stack_icon * tree_text_scale(t)), lk.stepper.stack_ink, loc)
+	} else {
+		baldr_icon(ui, ic, lk.icon_size, lk.stepper.ink, loc)
+	}
 	close_scope(ui)
 }
 

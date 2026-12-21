@@ -9,6 +9,7 @@ package win32
 @(require) import "core:strconv"
 @(require) import "core:strings"
 @(require) import "core:testing"
+@(require) import "baldr:platform"
 
 // Behind the `when` like every other test file: the bodies are otherwise
 // type-checked by every Windows app that imports the backend (CONTRIBUTING.md).
@@ -84,6 +85,25 @@ cf_html_pads_an_offset_to_ten_digits :: proc(t: ^testing.T) {
 	start_frag, _ := cf_html_at(doc, "StartFragment:")
 	end_frag, _ := cf_html_at(doc, "EndFragment:")
 	testing.expect_value(t, string(doc[start_frag:end_frag]), long)
+}
+
+// Formatted text through the real clipboard and back, among the forms it
+// lists. It replaces what is on the clipboard of the machine it runs on.
+@(test)
+html_comes_back_off_the_clipboard :: proc(t: ^testing.T) {
+	w: Win32
+	b := platform.Backend{data = &w}
+	HTML :: "<p>Tr\xc3\xb6st <b>bold</b></p>"
+	items := []platform.Clip_Item{{mime = MIME_HTML, data = transmute([]u8)string(HTML)}, {mime = MIME_TEXT_UTF8, data = transmute([]u8)string("bold")}}
+	if !testing.expect(t, clipboard_set_data(&b, items), "it takes both forms") do return
+	listed := 0
+	for m in clipboard_types(&b, context.temp_allocator) do if m == MIME_HTML || m == MIME_TEXT_UTF8 do listed += 1
+	testing.expect_value(t, listed, 2)
+	doc, ok := clipboard_get_data(&b, MIME_HTML, context.temp_allocator)
+	testing.expect(t, ok && strings.has_prefix(string(doc), "Version:"), "as Windows keeps it, its heading first")
+	testing.expect(t, strings.contains(string(doc), "<!--StartFragment-->" + HTML + "<!--EndFragment-->"), "and what was copied whole")
+	words, had := clipboard_get_data(&b, MIME_TEXT_UTF8, context.temp_allocator)
+	testing.expect(t, had && string(words) == "bold", "the plain text beside it")
 }
 
 }

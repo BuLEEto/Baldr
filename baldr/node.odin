@@ -337,6 +337,7 @@ Tree :: struct {
 	choice_of:    map[Node]Node,            // a choice item → its group
 	spins:        map[Node]^Spin_State,     // number inputs, keyed by the outer node (widget_number.odin)
 	spin_of:      map[Node]Node,            // a number input's field → its outer node
+	field_frames: map[Node]Field_Frame,     // a quiet field → the frame drawn round it (field_frame.odin)
 	calendars:    map[Node]Calendar_State,  // date pickers: page, cursor, cells (widget_date.odin)
 	cal_day_of:   map[Node]Node,            // a day cell → its date picker
 	pickers:      map[Node]^Picker_State,   // colour pickers (widget_color.odin)
@@ -424,6 +425,7 @@ tree_init :: proc(t: ^Tree, allocator := context.allocator) {
 	t.choice_of = make(map[Node]Node, allocator)
 	t.spins = make(map[Node]^Spin_State, allocator)
 	t.spin_of = make(map[Node]Node, allocator)
+	t.field_frames = make(map[Node]Field_Frame, allocator)
 	t.calendars = make(map[Node]Calendar_State, allocator)
 	t.cal_day_of = make(map[Node]Node, allocator)
 	t.pickers = make(map[Node]^Picker_State, allocator)
@@ -545,6 +547,7 @@ tree_destroy :: proc(t: ^Tree) {
 	for _, sp in t.spins do spin_state_free(t, sp)
 	delete(t.spins)
 	delete(t.spin_of)
+	delete(t.field_frames)
 	for _, &cs in t.calendars do delete(cs.cells)
 	delete(t.calendars)
 	delete(t.cal_day_of)
@@ -769,6 +772,7 @@ node_free_rec :: proc(t: ^Tree, n: Node) {
 		delete_key(&t.spins, n)
 	}
 	delete_key(&t.spin_of, n)
+	delete_key(&t.field_frames, n)
 	if cs, has_cal := &t.calendars[n]; has_cal {
 		delete(cs.cells)
 		delete_key(&t.calendars, n)

@@ -55,10 +55,11 @@ clipboard_types :: proc(b: ^platform.Backend, allocator := context.allocator) ->
 	w := (^Win32)(b.data)
 	if !open_clipboard() do return nil
 	defer win.CloseClipboard()
-	out := make([dynamic]string, 0, 5, allocator)
+	out := make([dynamic]string, 0, 6, allocator)
 	if png := png_format(w); png != 0 && win.IsClipboardFormatAvailable(png) do append(&out, MIME_PNG)
 	if win.IsClipboardFormatAvailable(win.CF_DIBV5) || win.IsClipboardFormatAvailable(win.CF_DIB) do append(&out, MIME_BMP)
 	if win.IsClipboardFormatAvailable(win.CF_HDROP) do append(&out, MIME_URI_LIST)
+	if f := html_format(w); f != 0 && win.IsClipboardFormatAvailable(f) do append(&out, MIME_HTML)
 	if win.IsClipboardFormatAvailable(win.CF_UNICODETEXT) {
 		append(&out, MIME_TEXT_UTF8)
 		append(&out, MIME_TEXT)
@@ -81,6 +82,10 @@ clipboard_get_data :: proc(b: ^platform.Backend, mime: string, allocator := cont
 		return clipboard_bmp(allocator)
 	case strings.equal_fold(mime, MIME_URI_LIST):
 		return clipboard_uri_list(allocator)
+	case strings.equal_fold(mime, MIME_HTML):
+		f := html_format(w)
+		if f == 0 do return nil, false
+		return clipboard_bytes(f, allocator, platform.HTML_MAX_BYTES) // its heading of offsets included: whoever reads a paste takes it off
 	case strings.equal_fold(mime, MIME_TEXT_UTF8), strings.equal_fold(mime, MIME_TEXT):
 		h := win.GetClipboardData(win.CF_UNICODETEXT)
 		if h == nil do return nil, false
@@ -91,13 +96,14 @@ clipboard_get_data :: proc(b: ^platform.Backend, mime: string, allocator := cont
 	return nil, false
 }
 
-// clipboard_bytes copies one clipboard format's memory out as it is.
+// clipboard_bytes copies one clipboard format's memory out as it is, unless
+// it is more than `most` (0: any size).
 @(private)
-clipboard_bytes :: proc(format: win.UINT, allocator: mem.Allocator) -> ([]u8, bool) {
+clipboard_bytes :: proc(format: win.UINT, allocator: mem.Allocator, most := 0) -> ([]u8, bool) {
 	h := win.GetClipboardData(format)
 	if h == nil do return nil, false
 	size := int(win.GlobalSize(win.HGLOBAL(h)))
-	if size <= 0 do return nil, false
+	if size <= 0 || (most > 0 && size > most) do return nil, false
 	p := win.GlobalLock(win.HGLOBAL(h))
 	if p == nil do return nil, false
 	defer win.GlobalUnlock(win.HGLOBAL(h))

@@ -10,6 +10,7 @@ package platform
 
 import "base:runtime"
 import "core:math"
+import "core:strings"
 import "core:sync"
 import vk "vendor:vulkan"
 
@@ -482,6 +483,19 @@ TRANSFER_MAX_BYTES :: 256 * 1024 * 1024
 // program dribbles: a paste read on the UI thread holds the app no longer.
 // A drop, read between events, is bounded by DROP_WAIT_MS in all.
 TRANSFER_DEADLINE_MS :: 10_000
+
+// HTML_MAX_BYTES and HTML_DEADLINE_MS bound the formatted form of a paste.
+// It only dresses the text read beside it, and some programs make a whole
+// document of it on the spot: past either, the paste is the text alone.
+HTML_MAX_BYTES   :: 16 * 1024 * 1024
+HTML_DEADLINE_MS :: 3_000
+
+// transfer_limits is how much of `mime` a paste takes, and for how long.
+transfer_limits :: proc(mime: string) -> (bytes: int, ms: f64) {
+	HTML :: "text/html"
+	if len(mime) >= len(HTML) && strings.equal_fold(mime[:len(HTML)], HTML) do return HTML_MAX_BYTES, HTML_DEADLINE_MS
+	return TRANSFER_MAX_BYTES, TRANSFER_DEADLINE_MS
+}
 
 // Clip_Later is a clipboard form made on demand, shared by counting: whoever
 // keeps it (the app while it makes it, a backend while it offers it, a

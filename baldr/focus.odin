@@ -165,6 +165,7 @@ set_focus :: proc(t: ^Tree, n: Node, visible: bool) -> (changed: bool) {
 			old.flags -= {.Focused}
 			old.access.states -= {.Focused}
 			mark_paint_dirty(t, t.focus)
+			field_frame_focus(t, t.focus, false)
 			target_focus_moved(t, t.focus)
 		}
 		if t.ime.node != NODE_NONE && t.ime.node != n do ime_clear(t) // a composition belongs to the field it started in
@@ -174,6 +175,7 @@ set_focus :: proc(t: ^Tree, n: Node, visible: bool) -> (changed: bool) {
 			d.flags += {.Focused}
 			d.access.states += {.Focused}
 			mark_paint_dirty(t, n)
+			field_frame_focus(t, n, true)
 			target_focus_moved(t, n)
 		}
 		changed = true

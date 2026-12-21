@@ -189,4 +189,99 @@ number_input_steps_commits_and_clamps :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(ui.diags), 0)
 }
 
+// Stacked, a number field's buttons are inside its box, up over down, and it
+// is otherwise the same control.
+@(test)
+stacked_steppers_are_inside_the_field :: proc(t: ^testing.T) {
+	ui: Ui(C3_Msg)
+	ui_init(&ui)
+	defer ui_destroy(&ui)
+	view :: proc(ui: ^Ui(C3_Msg), steppers: Number_Steppers) -> (outer, field, up, down: Node) {
+		set_viewport(&ui.tree, {500, 200})
+		begin_view(ui)
+		column(ui, padding = .lg, align = .Start, gap = .md)
+		outer = number_input(ui, 2, on_num, min = 0, max = 10, label = "Top", width = 123, steppers = steppers)
+		end(ui)
+		end_view(ui)
+		frame(&ui.tree, {500, 200})
+		field = ui.tree.spins[outer].field
+		for n, step in ui.spin_step {
+			if step.dir > 0 { up = n } else { down = n }
+		}
+		return
+	}
+	outer, field, up, down := view(&ui, .Beside)
+	beside := node_get(&ui.tree, field).abs
+	testing.expect_value(t, node_get(&ui.tree, outer).style.border_w, 0) // the field draws its own frame
+
+	outer, field, up, down = view(&ui, .Stacked)
+	box, f := node_get(&ui.tree, outer).abs, node_get(&ui.tree, field).abs
+	u, d := node_get(&ui.tree, up).abs, node_get(&ui.tree, down).abs
+	testing.expect_value(t, box.w, 123)
+	testing.expect_value(t, box.h, beside.h)
+	testing.expect(t, f.w > beside.w, "the number has more room than beside the buttons")
+	testing.expect(t, u.x == d.x && u.w == d.w && u.h == d.h && u.h > 12 && u.y + u.h <= d.y, "a pair, one over the other")
+	testing.expect(t, u.x >= f.x + f.w && u.x + u.w < box.x + box.w && u.y > box.y && d.y + d.h < box.y + box.h, "inside the frame, clear of the number")
+
+	for b, i in ([]Node{up, down}) {
+		r := node_get(&ui.tree, b).abs
+		pointer_button(&ui, .Left, true, {r.x + r.w / 2, r.y + r.h / 2})
+		pointer_button(&ui, .Left, false, {r.x + r.w / 2, r.y + r.h / 2})
+		testing.expect_value(t, ui.msgs[len(ui.msgs) - 1], C3_Msg{kind = .Num, v = 3 if i == 0 else 2})
+	}
+	said := access_dump(&ui.tree)
+	testing.expect(t, strings.contains(said, "Spin_Button \"Top\"") && strings.contains(said, "Button \"Increase Top\"") && strings.contains(said, "Button \"Decrease Top\""), said)
+
+	// too small for a finger, or for a theme that asks for more
+	set_touch(&ui.tree, true)
+	outer, field, up, down = view(&ui, .Stacked)
+	testing.expect(t, node_get(&ui.tree, up).abs.y == node_get(&ui.tree, down).abs.y, "beside each other on a touchscreen")
+	testing.expect_value(t, node_get(&ui.tree, outer).style.border_w, 0)
+	testing.expect_value(t, len(ui.diags), 0)
+}
+
+// A field built of parts shows it has the keyboard as soon as it has it, and
+// that its value is wrong.
+@(test)
+a_framed_fields_border_follows_the_keyboard :: proc(t: ^testing.T) {
+	ui: Ui(C3_Msg)
+	ui_init(&ui)
+	defer ui_destroy(&ui)
+	view :: proc(ui: ^Ui(C3_Msg), disabled := false) -> (outers: [2]Node) {
+		set_viewport(&ui.tree, {500, 200})
+		begin_view(ui)
+		column(ui, padding = .lg, align = .Start, gap = .md)
+		outers = {search_field(ui, nil, width = 200, disabled = disabled), number_input(ui, 2, on_num, label = "Top", steppers = .Stacked, disabled = disabled)}
+		end(ui)
+		end_view(ui)
+		frame(&ui.tree, {500, 200})
+		return
+	}
+	// what is painted, not what the style says
+	border_at :: proc(tree: ^Tree, r: Rect) -> (c: Color) {
+		for cmd in draw_list(tree) do if v, is := cmd.(Draw_Rect); is && v.rect == r && v.border_w > 0 do c = v.border
+		return
+	}
+	outers := view(&ui)
+	lk := field_look(&ui.tree.theme)
+	for n in outers {
+		field := NODE_NONE
+		for f, fr in ui.tree.field_frames do if fr.outer == n do field = f
+		r := node_get(&ui.tree, n).abs
+		testing.expect_value(t, border_at(&ui.tree, r), lk.border)
+		set_focus(&ui.tree, field, true)
+		frame(&ui.tree, {500, 200}) // painted again, not built again
+		testing.expect_value(t, border_at(&ui.tree, r), lk.focus_border)
+		set_focus(&ui.tree, NODE_NONE, false)
+		frame(&ui.tree, {500, 200})
+		testing.expect_value(t, border_at(&ui.tree, r), lk.border)
+		set_invalid(&ui.tree, n, true)
+		frame(&ui.tree, {500, 200})
+		testing.expect_value(t, border_at(&ui.tree, r), ui.tree.theme.color.danger)
+		set_invalid(&ui.tree, n, false)
+	}
+	view(&ui, disabled = true)
+	for n in outers do testing.expect(t, node_get(&ui.tree, n).style.border.a < lk.border.a, "a disabled one's frame fades")
+}
+
 } // when ODIN_TEST

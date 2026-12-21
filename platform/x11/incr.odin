@@ -118,21 +118,22 @@ incr_stop :: proc(x: ^X11) {
 // data arrives a piece at a time, each announced by a PropertyNotify and
 // asked for by deleting the last one.
 @(private)
-incr_read :: proc(x: ^X11, allocator := context.allocator) -> (string, bool) {
+incr_read :: proc(x: ^X11, prop: Atom, allocator := context.allocator, mime := "") -> (string, bool) {
+	most, deadline := platform.transfer_limits(mime)
 	out := make([dynamic]u8, 0, 64 * 1024, context.temp_allocator)
 	// Deleting the INCR property is what tells the owner to start.
-	api.delete_property(x.conn, x.clip_window, x.atoms.baldr_selection)
+	api.delete_property(x.conn, x.clip_window, prop)
 	api.flush(x.conn)
 
 	last := time.tick_now()
 	start := last
+	over := false
 	for {
 		if time.duration_milliseconds(time.tick_since(last)) > INCR_WAIT_MS {
 			debugf(x, "INCR in: the owner stopped after %d bytes", len(out))
 			return "", false
 		}
-		// as a whole too, however steadily the owner dribbles, and never past the size cap
-		if time.duration_milliseconds(time.tick_since(start)) > platform.TRANSFER_DEADLINE_MS || len(out) > platform.TRANSFER_MAX_BYTES {
+		if time.duration_milliseconds(time.tick_since(start)) > deadline { // as a whole too, however steadily the owner dribbles
 			debugf(x, "INCR in: given up after %d bytes", len(out))
 			return "", false
 		}
@@ -149,16 +150,22 @@ incr_read :: proc(x: ^X11, allocator := context.allocator) -> (string, bool) {
 			continue
 		}
 		e := (^Property_Notify_Event)(ev)
-		mine := e.window == x.clip_window && e.atom == x.atoms.baldr_selection && e.state == PROPERTY_NEW_VALUE
+		mine := e.window == x.clip_window && e.atom == prop && e.state == PROPERTY_NEW_VALUE
 		free_reply(ev)
 		if !mine do continue
 
-		n, ok := incr_chunk(x, &out)
+		n, ok := incr_chunk(x, prop, &out)
 		if !ok do return "", false
 		// Deleting it asks for the next piece; a zero-length one was the end.
-		api.delete_property(x.conn, x.clip_window, x.atoms.baldr_selection)
+		api.delete_property(x.conn, x.clip_window, prop)
 		api.flush(x.conn)
+		if len(out) > most { // the rest is let go by, not left: it would land in the next paste
+			debugf(x, "INCR in: more than %d bytes, let go", most)
+			clear(&out)
+			over = true
+		}
 		if n == 0 {
+			if over do return "", false
 			debugf(x, "INCR in: %d bytes", len(out))
 			return strings.clone(string(out[:]), allocator), true
 		}
@@ -168,8 +175,8 @@ incr_read :: proc(x: ^X11, allocator := context.allocator) -> (string, bool) {
 
 // incr_chunk appends one piece and says how long it was; 0 is the end.
 @(private = "file")
-incr_chunk :: proc(x: ^X11, out: ^[dynamic]u8) -> (int, bool) {
-	cookie := api.get_property(x.conn, 0, x.clip_window, x.atoms.baldr_selection, Atom(0), 0, 0x1fffffff)
+incr_chunk :: proc(x: ^X11, prop: Atom, out: ^[dynamic]u8) -> (int, bool) {
+	cookie := api.get_property(x.conn, 0, x.clip_window, prop, Atom(0), 0, 0x1fffffff)
 	err: ^Generic_Error
 	reply := api.get_property_reply(x.conn, cookie, &err)
 	free_reply(err)

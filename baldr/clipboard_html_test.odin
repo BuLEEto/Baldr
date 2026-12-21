@@ -1,5 +1,6 @@
 package baldr
 
+@(require) import "core:strings"
 @(require) import "core:testing"
 @(require) import "baldr:platform"
 
@@ -299,4 +300,107 @@ a_field_hands_a_bound_ctrl_shift_c_to_its_app :: proc(t: ^testing.T) {
 	testing.expect_value(t, rec.text, "abc")
 }
 
+// Whatever another program put there comes out as UTF-8 with nothing before
+// the markup.
+@(test)
+pasted_html_is_utf8_with_no_heading :: proc(t: ^testing.T) {
+	HTML :: "<p>Tr\xc3\xb6st \xf0\x9f\x98\x80</p>"
+	utf16_of :: proc(s: string, big: bool, mark: bool) -> []u8 {
+		out := make([dynamic]u8, context.temp_allocator)
+		put :: proc(out: ^[dynamic]u8, u: u16, big: bool) {
+			if big { append(out, u8(u >> 8), u8(u)) } else { append(out, u8(u), u8(u >> 8)) }
+		}
+		if mark do put(&out, 0xFEFF, big)
+		for r in s {
+			if r < 0x10000 {
+				put(&out, u16(r), big)
+			} else {
+				put(&out, u16(0xD800 + (r - 0x10000) >> 10), big)
+				put(&out, u16(0xDC00 + (r - 0x10000) & 0x3FF), big)
+			}
+		}
+		return out[:]
+	}
+	HEADING :: "Version:0.9\r\nStartHTML:0000000105\r\nEndHTML:0000000199\r\nStartFragment:0000000141\r\nEndFragment:0000000163\r\nSourceURL:https://a.b/c\r\n"
+	DOC :: "<html><body><!--StartFragment-->" + HTML + "<!--EndFragment--></body></html>"
+	Case :: struct { what: string, data: []u8, want: string }
+	cases := []Case{
+		{"plain UTF-8", transmute([]u8)string(HTML), HTML},
+		{"UTF-8 with a mark", transmute([]u8)string("\xef\xbb\xbf" + HTML), HTML},
+		{"UTF-16, little end first", utf16_of(HTML, false, true), HTML},
+		{"UTF-16, big end first", utf16_of(HTML, true, true), HTML},
+		{"UTF-16 without a mark", utf16_of(HTML, false, false), HTML},
+		{"…big end first", utf16_of(HTML, true, false), HTML},
+		{"a Windows heading, then what the memory had after it", transmute([]u8)string(HEADING + DOC + "\x00junk"), DOC},
+		{"a heading through a bridge that made it UTF-16", utf16_of(HEADING + DOC, false, true), DOC},
+		{"a heading and nothing after it", transmute([]u8)string(HEADING), ""},
+		{"a byte that is no UTF-8", transmute([]u8)string("<p>a\xe9b</p>"), "<p>a\xef\xbf\xbdb</p>"},
+		{"half a UTF-16 pair and half a unit", {0xFF, 0xFE, 'a', 0, 0x3D, 0xD8, 'b'}, "a\xef\xbf\xbd"},
+		{"nothing", nil, ""},
+		{"a mark alone", {0xFF, 0xFE}, ""},
+		{"one letter and its end", {'a', 0}, "a"},
+	}
+	for c in cases do testing.expectf(t, html_text(c.data) == c.want, "%s: %q", c.what, html_text(c.data))
+	big := make([]u8, platform.HTML_MAX_BYTES + 1)
+	defer delete(big)
+	for &b in big do b = 'a'
+	testing.expect_value(t, len(html_text(big[1:])), platform.HTML_MAX_BYTES)
+	testing.expect_value(t, html_text(big), "") // past the limit it is the plain text alone
 }
+
+// Hp_Board is a clipboard to paste from: its forms, and what was asked for.
+@(private = "file")
+Hp_Board :: struct {
+	forms: []platform.Clip_Item,
+	asked: [dynamic]string,
+}
+
+@(private = "file")
+Hp_Msg :: struct { html, text: string }
+
+// The formatted form comes beside the text, only for a paste that asks for it:
+// a program may make it on the spot, which a plain paste must not wait for.
+@(test)
+paste_reads_the_html_only_when_asked :: proc(t: ^testing.T) {
+	run :: proc(board: ^Hp_Board, html, primary: bool) -> Hp_Msg {
+		b := platform.Backend{data = board}
+		b.clipboard_get = proc(b: ^platform.Backend, allocator := context.allocator) -> (string, bool) { return "words", true }
+		b.primary_get = proc(b: ^platform.Backend, allocator := context.allocator) -> (string, bool) { return "picked", true }
+		b.clipboard_types = proc(b: ^platform.Backend, allocator := context.allocator) -> []string {
+			board := (^Hp_Board)(b.data)
+			out := make([]string, len(board.forms), allocator)
+			for f, i in board.forms do out[i] = f.mime
+			return out
+		}
+		b.clipboard_get_data = proc(b: ^platform.Backend, mime: string, allocator := context.allocator) -> ([]u8, bool) {
+			board := (^Hp_Board)(b.data)
+			append(&board.asked, mime)
+			for f in board.forms do if f.mime == mime do return f.data, true
+			return nil, false
+		}
+		clear(&board.asked)
+		rt: Runtime(int, Hp_Msg)
+		rt.backend = &b
+		defer {
+			delete(rt.msgs)
+			message_memory_destroy(&rt.msg_memory)
+		}
+		run_cmd(&rt, paste(Hp_Msg, proc(e: Ev(Pasted)) -> Hp_Msg {
+			return {strings.clone(e.value.html, context.temp_allocator), strings.clone(e.value.text, context.temp_allocator)}
+		}, primary = primary, html = html))
+		return rt.msgs[0] if len(rt.msgs) == 1 else {"none", "none"}
+	}
+	board := Hp_Board{forms = {{mime = MIME_TEXT, data = transmute([]u8)string("words")}, {mime = MIME_HTML, data = transmute([]u8)string("<b>words</b>")}}}
+	defer delete(board.asked)
+	testing.expect_value(t, run(&board, true, false), Hp_Msg{"<b>words</b>", "words"})
+	testing.expect_value(t, run(&board, false, false), Hp_Msg{"", "words"})
+	for m in board.asked do testing.expect(t, m != MIME_HTML, "a paste of plain text does not ask for the formatted form")
+	testing.expect_value(t, run(&board, true, true), Hp_Msg{"", "picked"}) // a selection is its words
+
+	board.forms = {{mime = "Text/HTML;charset=utf-8", data = transmute([]u8)string("<i>x</i>")}}
+	testing.expect_value(t, run(&board, true, false), Hp_Msg{"<i>x</i>", "words"}) // by the name it is offered under
+	board.forms = {{mime = "text/html+rdf", data = transmute([]u8)string("no")}}
+	testing.expect_value(t, run(&board, true, false), Hp_Msg{"", "words"})
+}
+
+} // when ODIN_TEST

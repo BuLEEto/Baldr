@@ -312,7 +312,9 @@ clipboard_get_data :: proc(b: ^platform.Backend, mime: string, allocator := cont
 	}
 	target := selection_atom(x, mime)
 	if target == ATOM_NONE do return nil, false
-	text, ok := convert_and_wait(x, x.atoms.clipboard, target, allocator)
+	most, _ := platform.transfer_limits(mime)
+	prop := x.atoms.baldr_html if most == platform.HTML_MAX_BYTES else x.atoms.baldr_selection
+	text, ok := convert_and_wait(x, x.atoms.clipboard, target, prop, allocator, mime)
 	return transmute([]u8)text, ok
 }
 
@@ -341,54 +343,63 @@ selection_get :: proc(x: ^X11, which: Selection, allocator := context.allocator)
 	// older client offers.
 	for target in ([2]Atom{x.atoms.utf8_string, ATOM_STRING}) {
 		if target == ATOM_NONE do continue
-		if text, ok := convert_and_wait(x, sel, target, allocator); ok do return text, true
+		if text, ok := convert_and_wait(x, sel, target, x.atoms.baldr_selection, allocator); ok do return text, true
 	}
 	return "", false
 }
 
-// convert_and_wait asks the owner to convert the selection and pumps until
-// the answer lands.
+// answers says whether a SelectionNotify is the answer to one conversion
+// asked for: `prop` as the owner wrote it, or None where it refused. The
+// target tells it from an answer that comes after its own wait was over.
 @(private)
-convert_and_wait :: proc(x: ^X11, selection, target: Atom, allocator := context.allocator) -> (string, bool) {
-	api.delete_property(x.conn, x.clip_window, x.atoms.baldr_selection)
-	api.convert_selection(x.conn, x.clip_window, selection, target, x.atoms.baldr_selection, CURRENT_TIME)
-	api.flush(x.conn)
+answers :: proc "contextless" (e: ^Selection_Notify_Event, selection, target, prop: Atom) -> bool {
+	return e.selection == selection && e.target == target && (e.property == prop || e.property == ATOM_NONE)
+}
 
+// convert asks the owner for the selection as `target`, written onto `prop`,
+// and pumps until it has answered; false when it refused, or took too long.
+@(private = "file")
+convert :: proc(x: ^X11, selection, target, prop: Atom) -> bool {
+	api.delete_property(x.conn, x.clip_window, prop)
+	api.convert_selection(x.conn, x.clip_window, selection, target, prop, CURRENT_TIME)
+	api.flush(x.conn)
 	start := time.tick_now()
 	for time.duration_milliseconds(time.tick_since(start)) < SELECTION_WAIT_MS {
 		ev := api.poll_for_event(x.conn)
 		if ev == nil {
-			if api.connection_has_error(x.conn) != 0 do return "", false
+			if api.connection_has_error(x.conn) != 0 do return false
 			time.sleep(time.Millisecond)
 			continue
 		}
 		if ev.response_type & 0x7f == SELECTION_NOTIFY {
-			e := (^Selection_Notify_Event)(ev)
-			// Only ours: a drop in flight answers onto its own property, and
-			// swallowing that would leave the drop waiting out its timeout.
-			if e.property != x.atoms.baldr_selection {
-				handle(x, ev)
+			if e := (^Selection_Notify_Event)(ev); answers(e, selection, target, prop) {
+				given := e.property != ATOM_NONE
 				free_reply(ev)
-				continue
+				return given
 			}
-			refused := e.property == ATOM_NONE
-			free_reply(ev)
-			if refused do return "", false
-			return read_selection_property(x, x.atoms.baldr_selection, allocator)
 		}
-		// Anything else is the app's and must not be lost to a paste.
+		// Anything else is the app's, a drop's answer included, and must not
+		// be lost to a paste.
 		handle(x, ev)
 		free_reply(ev)
 	}
 	debugf(x, "the selection owner did not answer within %d ms", SELECTION_WAIT_MS)
-	return "", false
+	return false
+}
+
+// convert_and_wait is the selection as `target`, whose name is `mime` where
+// how much of it to take depends on what it is.
+@(private)
+convert_and_wait :: proc(x: ^X11, selection, target, prop: Atom, allocator := context.allocator, mime := "") -> (string, bool) {
+	if !convert(x, selection, target, prop) do return "", false
+	return read_selection_property(x, prop, allocator, mime)
 }
 
 // read_selection_property takes the bytes the owner wrote onto our window.
 // `prop` is which property it wrote them onto: a paste and a drop use
 // different ones so that the two can be outstanding at the same time.
 @(private)
-read_selection_property :: proc(x: ^X11, prop: Atom, allocator := context.allocator) -> (string, bool) {
+read_selection_property :: proc(x: ^X11, prop: Atom, allocator := context.allocator, mime := "") -> (string, bool) {
 	cookie := api.get_property(x.conn, 0, x.clip_window, prop, Atom(0) /* AnyPropertyType */, 0, 0x1fffffff)
 	err: ^Generic_Error
 	reply := api.get_property_reply(x.conn, cookie, &err)
@@ -399,19 +410,19 @@ read_selection_property :: proc(x: ^X11, prop: Atom, allocator := context.alloca
 		// Too big for one property: the rest arrives a piece at a time
 		// (incr.odin). The reply we are holding is only the size.
 		free_reply(reply)
-		return incr_read(x, allocator)
+		return incr_read(x, prop, allocator, mime)
 	}
 	defer free_reply(reply)
 	n := int(api.get_property_value_length(reply))
 	if n <= 0 {
-		api.delete_property(x.conn, x.clip_window, x.atoms.baldr_selection)
+		api.delete_property(x.conn, x.clip_window, prop)
 		return "", false
 	}
 	src := ([^]u8)(api.get_property_value(reply))
 	out := strings.clone(string(src[:n]), allocator)
 	// Deleting it is how the owner is told the transfer is finished, and it
 	// matters for INCR; doing it always keeps the window tidy either way.
-	api.delete_property(x.conn, x.clip_window, x.atoms.baldr_selection)
+	api.delete_property(x.conn, x.clip_window, prop)
 	return out, true
 }
 
@@ -419,26 +430,6 @@ read_selection_property :: proc(x: ^X11, prop: Atom, allocator := context.alloca
 // TARGETS, and nothing else in practice. Temp-allocated.
 @(private = "file")
 convert_atoms :: proc(x: ^X11, selection, target: Atom) -> []Atom {
-	api.delete_property(x.conn, x.clip_window, x.atoms.baldr_selection)
-	api.convert_selection(x.conn, x.clip_window, selection, target, x.atoms.baldr_selection, CURRENT_TIME)
-	api.flush(x.conn)
-	start := time.tick_now()
-	for time.duration_milliseconds(time.tick_since(start)) < SELECTION_WAIT_MS {
-		ev := api.poll_for_event(x.conn)
-		if ev == nil {
-			if api.connection_has_error(x.conn) != 0 do return nil
-			time.sleep(time.Millisecond)
-			continue
-		}
-		if ev.response_type & 0x7f == SELECTION_NOTIFY {
-			e := (^Selection_Notify_Event)(ev)
-			refused := e.property == ATOM_NONE
-			free_reply(ev)
-			if refused do return nil
-			return prop_atoms(x, x.clip_window, x.atoms.baldr_selection)
-		}
-		handle(x, ev) // a paste must not swallow the app's own events
-		free_reply(ev)
-	}
-	return nil
+	if !convert(x, selection, target, x.atoms.baldr_selection) do return nil
+	return prop_atoms(x, x.clip_window, x.atoms.baldr_selection)
 }

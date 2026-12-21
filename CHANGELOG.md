@@ -61,6 +61,11 @@ version may break the API; every break is listed here.
   indents (`List_Indent_Increase`, `_Decrease`), `Superscript` and `Subscript`,
   comments (`Message_Square`, `_Plus`, `_Text`) and tracked changes
   (`Check_Check`, `File_Diff`).
+- `html` on `paste`: `Pasted.html` is what was copied as formatted text, from a
+  word processor, a browser or `copy_html`, as UTF-8 and without the heading
+  Windows programs put before it.
+- `steppers = .Stacked` on `number_input`: its buttons one over the other inside
+  the field, for a narrow panel.
 
 ### Changed
 
@@ -104,6 +109,11 @@ version may break the API; every break is listed here.
   and header. They sat a few pixels low pointing down and high pointing up, being
   characters of the text's font. A theme's field `icon_size` sizes a `select`'s
   now, as it does a `color_field`'s.
+- On X11 `paste` held the app for a second for every form the clipboard did not
+  have: three seconds for plain text, five for an empty clipboard. A drop its
+  source refused was waited for a minute.
+- A `search_field`'s border did not show that it had the keyboard until
+  something else had the view built again.
 - On macOS the value a screen reader is given for a field or an editor was always
   empty. It is the text now, and a paragraph's is its words.
 - A `terminal` offers its screen to screen readers as text. It was never listed

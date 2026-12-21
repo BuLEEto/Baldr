@@ -24,16 +24,26 @@ import "core:image/tga"
 import "core:strings"
 import "core:sync"
 import "core:thread"
+import "core:unicode/utf16"
+import "core:unicode/utf8"
 import "baldr:platform"
 
 // Pasted is what `paste` found: the text form, the local paths when files
 // were on the clipboard, and whether they were cut (the paste should move
-// them). The strings live only while the message is handled — clone what
-// you keep.
+// them). The strings live only while the message is handled — clone what you
+// keep.
+//
+// `html` is the formatted form, for a paste that asked for it: "" when there
+// is none, there is more than 16 MB of it, or it takes over three seconds to
+// come; `text` is there either way. It is UTF-8 whatever it came as, and is
+// what the other program wrote: a fragment or a whole document, where
+// `<!--StartFragment-->` and `<!--EndFragment-->`, if it has them, hold what
+// was selected. Trust it as you would a web page.
 Pasted :: struct {
 	text:  string,
 	files: []string,
 	cut:   bool,
+	html:  string,
 }
 
 // copy_text puts `text` on the clipboard; with `primary`, makes it the
@@ -78,10 +88,16 @@ copy_html :: proc($Msg: typeid, html: string, text: string) -> Cmd(Msg) {
 // (every field empty when nothing was). With `primary` it reads the
 // primary selection instead (a middle click's paste): its text only.
 //
+// `html = true` reads the formatted form too, for an app that can show it: a
+// word processor's or a browser's headings, bold, lists and links. It is asked
+// for because the program that copied may make it on the spot, which a paste
+// of plain text should not wait for.
+//
 //	case Paste: return baldr.paste(Msg, proc(e: baldr.Ev(baldr.Pasted)) -> Msg { return Paste_Files{e.value.files, e.value.cut} })
 //	case Middle_Click: return baldr.paste(Msg, proc(e: baldr.Ev(baldr.Pasted)) -> Msg { return Type{e.value.text} }, primary = true)
-paste :: proc($Msg: typeid, on_done: Handler(Msg, Pasted), primary := false) -> Cmd(Msg) {
-	return {kind = .Paste, on_paste = on_done, primary = primary}
+//	case Paste_Rich: return baldr.paste(Msg, proc(e: baldr.Ev(baldr.Pasted)) -> Msg { return Insert{e.value.html, e.value.text} }, html = true)
+paste :: proc($Msg: typeid, on_done: Handler(Msg, Pasted), primary := false, html := false) -> Cmd(Msg) {
+	return {kind = .Paste, on_paste = on_done, primary = primary, with_html = html}
 }
 
 // copy_image puts a picture on the clipboard, as image/png: pasted into an
@@ -172,6 +188,7 @@ Clip_Forms :: struct {
 	uri_list: []u8,
 	gnome:    []u8,
 	kde_cut:  []u8,
+	html:     []u8,
 }
 
 // paste_outcome builds a paste's outcome from the forms the clipboard
@@ -179,7 +196,7 @@ Clip_Forms :: struct {
 // when the GNOME form says so or KDE's marker is "1".
 @(private)
 paste_outcome :: proc(forms: Clip_Forms, allocator := context.temp_allocator) -> Pasted {
-	out := Pasted{text = forms.text}
+	out := Pasted{text = forms.text, html = html_text(forms.html, allocator)}
 	if forms.uri_list != nil do out.files = uri_list_decode(string(forms.uri_list), allocator)
 	if forms.gnome != nil {
 		g := string(forms.gnome)
@@ -193,12 +210,58 @@ paste_outcome :: proc(forms: Clip_Forms, allocator := context.temp_allocator) ->
 	return out
 }
 
+// html_form is the form to ask for formatted text by, of those the clipboard
+// offers: text/html, or it with a parameter (a charset). "" when none is.
+@(private)
+html_form :: proc(offered: []string) -> string {
+	for have in offered do if strings.equal_fold(have, MIME_HTML) do return have
+	for have in offered do if len(have) > len(MIME_HTML) && have[len(MIME_HTML)] == ';' && strings.equal_fold(have[:len(MIME_HTML)], MIME_HTML) do return have
+	return ""
+}
+
+// html_text is formatted text from another program as UTF-8 with nothing
+// before the markup. UTF-16 is told by its mark or, without one, by the zero
+// in its first letter. A Windows program's opens with a heading of byte
+// offsets, up to the first tag; they are not used, since a bridge that changed
+// the encoding left them wrong.
+@(private)
+html_text :: proc(data: []u8, allocator := context.temp_allocator) -> string {
+	if len(data) > platform.HTML_MAX_BYTES do return ""
+	s := string(data)
+	at :: proc(d: []u8, i: int) -> u8 { return d[i] if i < len(d) else 0xFF }
+	wide, big := false, false
+	switch {
+	case strings.has_prefix(s, "\xef\xbb\xbf"): s = s[3:]
+	case strings.has_prefix(s, "\xff\xfe"):     wide, s = true, s[2:]
+	case strings.has_prefix(s, "\xfe\xff"):     wide, big, s = true, true, s[2:]
+	case at(data, 0) != 0 && at(data, 1) == 0: wide = len(data) > 2
+	case at(data, 0) == 0 && at(data, 1) != 0: wide, big = len(data) > 2, true
+	}
+	if wide {
+		units := make([]u16, len(s) / 2, context.temp_allocator)
+		for &u, i in units {
+			lo, hi := u16(s[2 * i]), u16(s[2 * i + 1])
+			u = lo << 8 | hi if big else hi << 8 | lo
+		}
+		buf := make([]u8, 3 * len(units), allocator)
+		s = string(buf[:utf16.decode_to_utf8(buf, units)])
+	}
+	if end := strings.index_byte(s, 0); end >= 0 do s = s[:end] // a Windows clipboard's text ends in one, and may have anything after it
+	if strings.has_prefix(s, "Version:") {
+		tag := strings.index_byte(s, '<')
+		s = s[tag:] if tag >= 0 else ""
+	}
+	if !utf8.valid_string(s) do s = strings.to_valid_utf8(s, "\xef\xbf\xbd", allocator)
+	return s
+}
+
 // pasted_clone copies what was pasted into `allocator`, the files in one
 // go with their list.
 @(private)
 pasted_clone :: proc(p: Pasted, allocator: runtime.Allocator) -> Pasted {
 	out := p
 	out.text = strings.clone(p.text, allocator)
+	out.html = strings.clone(p.html, allocator)
 	if len(p.files) > 0 {
 		out.files = make([]string, len(p.files), allocator)
 		for f, i in p.files do out.files[i] = strings.clone(f, allocator)

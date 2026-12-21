@@ -196,6 +196,7 @@ Cmd :: struct($Msg: typeid) {
 	on_canvas: Handler(Msg, Canvas_Read), // …and what their outcome becomes
 	cut:      bool,                       // Copy_Files: the files were cut
 	primary:  bool,                       // Copy_Text / Paste: the primary selection, not the clipboard
+	with_html: bool,                      // Paste: the formatted form too
 	reveal:    Reveal_Ask,                // Reveal: which view, which row, and where in it
 	hold:      Hold_Ask,                  // Hold: …and which point of it to keep still
 	id:        u64,                       // Toplevel / Workspace: which (desktop.odin)
@@ -1630,6 +1631,11 @@ run_cmd :: proc(rt: ^Runtime($State, $Msg), cmd: Cmd(Msg)) -> bool {
 			forms.uri_list, _ = b.clipboard_get_data(b, MIME_URI_LIST, context.temp_allocator)
 			forms.gnome, _ = b.clipboard_get_data(b, MIME_GNOME_FILES, context.temp_allocator)
 			forms.kde_cut, _ = b.clipboard_get_data(b, MIME_KDE_CUT, context.temp_allocator)
+			if cmd.with_html && b.clipboard_types != nil {
+				if form := html_form(b.clipboard_types(b, context.temp_allocator)); form != "" {
+					forms.html, _ = b.clipboard_get_data(b, form, context.temp_allocator)
+				}
+			}
 		}
 		handler_deliver(cmd.on_paste, pasted_clone(paste_outcome(forms), answer_allocator(rt)), 0, &rt.msgs)
 	case .Copy_Image:

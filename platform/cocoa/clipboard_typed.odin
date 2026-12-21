@@ -121,7 +121,7 @@ b_clipboard_get_data :: proc(b: ^platform.Backend, mime: string, allocator := co
 	case strings.equal_fold(mime, MIME_TEXT_UTF8), strings.equal_fold(mime, MIME_TEXT):
 		return pb_bytes(pb, UTI_TEXT, allocator)
 	case strings.equal_fold(mime, MIME_HTML):
-		return pb_bytes(pb, UTI_HTML, allocator)
+		return pb_bytes(pb, UTI_HTML, allocator, platform.HTML_MAX_BYTES)
 	case strings.equal_fold(mime, MIME_JPEG):
 		return pb_bytes(pb, UTI_JPEG, allocator)
 	case strings.equal_fold(mime, MIME_URI_LIST):
@@ -204,11 +204,12 @@ item_put :: proc(item: ^NS.Object, uti: string, data: []u8) -> bool {
 }
 
 @(private)
-pb_bytes :: proc(pb: ^NS.Pasteboard, uti: string, allocator: mem.Allocator) -> ([]u8, bool) {
+pb_bytes :: proc(pb: ^NS.Pasteboard, uti: string, allocator: mem.Allocator, most := 0) -> ([]u8, bool) {
 	ty := ns_str(uti)
 	if ty == nil do return nil, false
 	defer ty->release()
 	d := intrinsics.objc_send(^NS.Data, pb, "dataForType:", ty)
+	if d != nil && most > 0 && int(d->length()) > most do return nil, false
 	return data_bytes(d, allocator)
 }
 

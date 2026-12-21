@@ -303,13 +303,16 @@ Field_Compact_Style :: struct {
 	radius:  Maybe(f32),
 }
 
-// Field_Stepper_Style is number_input's − and + buttons.
+// Field_Stepper_Style is number_input's buttons: − and + beside the field, or
+// the pair stacked inside it, which takes only the last two and `ink`.
 Field_Stepper_Style :: struct {
-	size:   Maybe(f32),   // square
-	gap:    Maybe(f32),   // field to buttons, and between them
-	radius: Maybe(f32),   // nil: the field's
-	fill:   Maybe(Color), // nil: the field's
-	ink:    Maybe(Color), // the glyphs; nil: the field's ink
+	size:        Maybe(f32),   // square
+	gap:         Maybe(f32),   // field to buttons, and between them
+	radius:      Maybe(f32),   // nil: the field's
+	fill:        Maybe(Color), // nil: the field's
+	ink:         Maybe(Color), // the glyphs; nil: the field's ink, or its icons' for the stacked pair
+	stack_width: Maybe(f32),   // the stacked pair, before the desktop's text scale
+	stack_icon:  Maybe(f32),   // …its chevrons, likewise
 }
 
 // Field_Search_Style is what search_field adds to a field.
@@ -376,8 +379,9 @@ Field_Compact_Look :: struct {
 }
 
 Field_Stepper_Look :: struct {
-	size, gap, radius: f32,
-	fill, ink:         Color,
+	size, gap, radius:      f32,
+	fill, ink, stack_ink:   Color,
+	stack_width, stack_icon: f32, // before the text scale
 }
 
 Field_Search_Look :: struct {
@@ -446,6 +450,9 @@ field_look :: proc(th: ^Theme) -> Field_Look {
 		radius = s.stepper.radius.? or_else l.radius,
 		fill   = s.stepper.fill.? or_else l.fill,
 		ink    = s.stepper.ink.? or_else l.ink,
+		stack_ink   = s.stepper.ink.? or_else l.icon,
+		stack_width = s.stepper.stack_width.? or_else NUMBER_STACK_WIDTH,
+		stack_icon  = s.stepper.stack_icon.? or_else NUMBER_STACK_ICON,
 	}
 	l.search = {
 		gap             = s.search.gap.? or_else sp[.xs],

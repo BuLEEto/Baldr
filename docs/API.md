@@ -1720,15 +1720,17 @@ Field_Compact_Style is an editor standing in for a label: a table cell's or a tr
 
 ```odin
 Field_Stepper_Style :: struct {
-	size:   Maybe(f32),   // square
-	gap:    Maybe(f32),   // field to buttons, and between them
-	radius: Maybe(f32),   // nil: the field's
-	fill:   Maybe(Color), // nil: the field's
-	ink:    Maybe(Color), // the glyphs; nil: the field's ink
+	size:        Maybe(f32),   // square
+	gap:         Maybe(f32),   // field to buttons, and between them
+	radius:      Maybe(f32),   // nil: the field's
+	fill:        Maybe(Color), // nil: the field's
+	ink:         Maybe(Color), // the glyphs; nil: the field's ink, or its icons' for the stacked pair
+	stack_width: Maybe(f32),   // the stacked pair, before the desktop's text scale
+	stack_icon:  Maybe(f32),   // …its chevrons, likewise
 }
 ```
 
-Field_Stepper_Style is number_input's − and + buttons.
+Field_Stepper_Style is number_input's buttons: − and + beside the field, or the pair stacked inside it, which takes only the last two and `ink`.
 
 ### `Field_Search_Style`
 
@@ -1819,8 +1821,9 @@ Field_Compact_Look :: struct {
 
 ```odin
 Field_Stepper_Look :: struct {
-	size, gap, radius: f32,
-	fill, ink:         Color,
+	size, gap, radius:      f32,
+	fill, ink, stack_ink:   Color,
+	stack_width, stack_icon: f32, // before the text scale
 }
 ```
 
@@ -4401,6 +4404,16 @@ number_input: a field for a number with − / + buttons. Up / Down step it (Shif
 baldr.number_input(ui, s.count, proc(e: baldr.Ev(f32)) -> Msg { return Set_Count{e.value} }, min = 0, max = 100, label = "Count")
 ```
 
+`steppers = .Stacked` puts the buttons inside the box, one over the other, for a narrow panel. They are half a field tall, so a touchscreen, or a theme with a `min_target`, keeps them beside it at a size that can be hit.
+
+### `Number_Steppers`
+
+```odin
+Number_Steppers :: enum u8 { Beside, Stacked }
+```
+
+Number_Steppers is where a number_input's buttons are: − and + beside the box, or a chevron up over a chevron down inside its end.
+
 ### `Spin_Step`
 
 ```odin
@@ -4416,7 +4429,8 @@ Spin_Step is a press on one of a number input's stepper buttons: which input, an
 
 ```odin
 number_input :: proc(ui: ^Ui($Msg), value: f32, on_change: Handler(Msg, f32) = nil, min: f32 = -3.4e38, max: f32 = 3.4e38,
-	step: f32 = 1, label: string = "", width: f32 = 150, disabled := false, tag: u64 = 0, key: u64 = 0, loc := #caller_location) -> Node
+	step: f32 = 1, label: string = "", width: f32 = 150, disabled := false,
+	steppers := Number_Steppers.Beside, tag: u64 = 0, key: u64 = 0, loc := #caller_location) -> Node
 ```
 
 ### `step_decimals`
@@ -6494,10 +6508,11 @@ Pasted :: struct {
 	text:  string,
 	files: []string,
 	cut:   bool,
+	html:  string,
 }
 ```
 
-Pasted is what `paste` found: the text form, the local paths when files were on the clipboard, and whether they were cut (the paste should move them). The strings live only while the message is handled — clone what you keep.
+Pasted is what `paste` found: the text form, the local paths when files were on the clipboard, and whether they were cut (the paste should move them). The strings live only while the message is handled — clone what you keep.  `html` is the formatted form, for a paste that asked for it: "" when there is none, there is more than 16 MB of it, or it takes over three seconds to come; `text` is there either way. It is UTF-8 whatever it came as, and is what the other program wrote: a fragment or a whole document, where `<!--StartFragment-->` and `<!--EndFragment-->`, if it has them, hold what was selected. Trust it as you would a web page.
 
 ### `copy_text`
 
@@ -6526,10 +6541,10 @@ copy_html puts formatted text on the clipboard: `html` as text/html and `text` a
 ### `paste`
 
 ```odin
-paste :: proc($Msg: typeid, on_done: Handler(Msg, Pasted), primary := false) -> Cmd(Msg)
+paste :: proc($Msg: typeid, on_done: Handler(Msg, Pasted), primary := false, html := false) -> Cmd(Msg)
 ```
 
-paste reads the clipboard; the handler gets Pasted with what was there (every field empty when nothing was). With `primary` it reads the primary selection instead (a middle click's paste): its text only.  case Paste: return baldr.paste(Msg, proc(e: baldr.Ev(baldr.Pasted)) -> Msg { return Paste_Files{e.value.files, e.value.cut} }) case Middle_Click: return baldr.paste(Msg, proc(e: baldr.Ev(baldr.Pasted)) -> Msg { return Type{e.value.text} }, primary = true)
+paste reads the clipboard; the handler gets Pasted with what was there (every field empty when nothing was). With `primary` it reads the primary selection instead (a middle click's paste): its text only.  `html = true` reads the formatted form too, for an app that can show it: a word processor's or a browser's headings, bold, lists and links. It is asked for because the program that copied may make it on the spot, which a paste of plain text should not wait for.  case Paste: return baldr.paste(Msg, proc(e: baldr.Ev(baldr.Pasted)) -> Msg { return Paste_Files{e.value.files, e.value.cut} }) case Middle_Click: return baldr.paste(Msg, proc(e: baldr.Ev(baldr.Pasted)) -> Msg { return Type{e.value.text} }, primary = true) case Paste_Rich: return baldr.paste(Msg, proc(e: baldr.Ev(baldr.Pasted)) -> Msg { return Insert{e.value.html, e.value.text} }, html = true)
 
 ### `copy_image`
 
@@ -13117,6 +13132,10 @@ struct
 ## widget_number.odin
 
 ### `NUMBER_BUTTON`
+
+constant
+
+### `NUMBER_STACK_WIDTH`
 
 constant
 

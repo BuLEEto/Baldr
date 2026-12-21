@@ -905,6 +905,8 @@ promises.
   itself, a read stops at 256 MB, and a paste at ten seconds however slowly
   it trickles in. A dropped or pasted file list gives local paths only: a
   URI naming another machine, a relative path or a hidden NUL is left out.
+  `Pasted.html` is what the other program wrote, up to 16 MB: read it as you
+  would a web page, and do not fetch a picture it names without asking.
 - **Notifications.** Wherever the desktop reads markup in a notification,
   the body is escaped, so a link or a picture in a message's text is shown
   as text.

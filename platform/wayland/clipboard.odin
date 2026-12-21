@@ -742,16 +742,17 @@ clip_pipe_read :: proc(r: platform.Clip_Reader, allocator: runtime.Allocator) ->
 }
 
 // pipe_read reads until the other end closes (true), or fails (false, with
-// what came): quiet for CLIPBOARD_READ_TIMEOUT_MS, longer than
-// TRANSFER_DEADLINE_MS in all, or more than TRANSFER_MAX_BYTES. A source
-// that sends a byte a second must not hold the app, nor one that never stops.
+// what came): quiet for CLIPBOARD_READ_TIMEOUT_MS, or past what
+// platform.transfer_limits gives `mime` in time or in bytes. A source that
+// sends a byte a second must not hold the app, nor one that never stops.
 @(private)
-pipe_read :: proc(fd: linux.Fd, allocator: runtime.Allocator) -> ([]u8, bool) {
+pipe_read :: proc(fd: linux.Fd, allocator: runtime.Allocator, mime := "") -> ([]u8, bool) {
+	most, deadline := platform.transfer_limits(mime)
 	out := make([dynamic]u8, allocator)
 	chunk: [16384]u8
 	start := time.tick_now()
 	for {
-		left := i64(platform.TRANSFER_DEADLINE_MS) - i64(time.duration_milliseconds(time.tick_since(start)))
+		left := i64(deadline) - i64(time.duration_milliseconds(time.tick_since(start)))
 		if left <= 0 do return out[:], false
 		wait := [1]linux.Poll_Fd{{fd = fd, events = {.IN}}}
 		got, perr := linux.poll(wait[:], i32(min(i64(CLIPBOARD_READ_TIMEOUT_MS), left)))
@@ -761,7 +762,7 @@ pipe_read :: proc(fd: linux.Fd, allocator: runtime.Allocator) -> ([]u8, bool) {
 		if err == .EINTR do continue
 		if err != .NONE do return out[:], false
 		if n <= 0 do return out[:], true
-		if len(out) + n > platform.TRANSFER_MAX_BYTES do return out[:], false
+		if len(out) + n > most do return out[:], false
 		append(&out, ..chunk[:n])
 	}
 }
@@ -782,7 +783,7 @@ offer_receive :: proc(st: ^State, o: ^Data_Offer, mime: string, allocator := con
 	wl.display_flush(st.display)
 	defer linux.close(fds[0])
 
-	out, ok := pipe_read(fds[0], allocator) // bounded in time and in size
+	out, ok := pipe_read(fds[0], allocator, mime) // bounded in time and in size
 	if !ok {
 		debugf(st, "clipboard: the source did not finish in time or sent too much (%d bytes)", len(out))
 		delete(out, allocator)

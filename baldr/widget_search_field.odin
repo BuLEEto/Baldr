@@ -61,15 +61,6 @@ search_field :: proc(
 		width = width, flex = flex, min_w = TEXT_INPUT_MIN_WIDTH if width == 0 && flex == 0 else 0,
 		padding = {0, lk.inset, 0, lk.inset}, // no vertical padding: the field inside carries the height
 	})
-	// The frame is the row's, so the magnifier and the cross sit inside it
-	// and the whole thing reads as one control rather than three.
-	st := d.style
-	st.bg = lk.fill
-	st.radius = lk.radius
-	st.border_w = lk.border_width
-	st.border = lk.border
-	set_style(t, n, st)
-
 	open_scope(ui, n, loc)
 	defer close_scope(ui)
 
@@ -83,13 +74,9 @@ search_field :: proc(
 	set_role(t, f, .Search_Box)
 	if s := &t.inputs[f]; s != nil do s.search = true // Escape clears it first
 
-	// The frame follows the field's focus, as the field's own border would
-	// have: the person is typing into this box, whichever part has the node.
-	if .Focused in node_get(t, f).flags && !disabled {
-		st.border = lk.focus_border
-		st.border_w = lk.focus_border_width
-		set_style(t, n, st)
-	}
+	// The frame is the row's, so the magnifier and the cross sit inside it
+	// and the whole thing reads as one control rather than three.
+	field_frame_set(t, n, f, &lk, disabled)
 
 	// The cross only exists while there is something to clear: an
 	// always-present one invites a click that does nothing.
