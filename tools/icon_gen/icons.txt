@@ -188,3 +188,11 @@ captions-off
 picture-in-picture = picture-in-picture-2
 sparkles
 wand-sparkles
+text-align-start
+text-align-center
+text-align-end
+text-align-justify
+list-indent-decrease
+list-indent-increase
+superscript
+subscript

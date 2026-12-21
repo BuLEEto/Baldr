@@ -175,4 +175,37 @@ a_middle_click_on_a_clickable :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(ui.msgs), 0)
 }
 
+// A clickable that is on or off is a toggle button to a reader, and looks as
+// the app draws it.
+@(test)
+a_clickable_can_say_it_is_pressed :: proc(t: ^testing.T) {
+	ui: Ui(Clickable_KMsg)
+	ui_init(&ui)
+	defer ui_destroy(&ui)
+	swatch :: proc(ui: ^Ui(Clickable_KMsg), pressed: Maybe(bool), on := true) -> Node {
+		begin_view(ui)
+		column(ui)
+		n := box(ui, width = 24, height = 24, key = 1)
+		on_click: Maybe(Clickable_KMsg) = Clickable_KMsg(1)
+		if !on do on_click = nil
+		clickable(ui, n, on_click, label = "Red", pressed = pressed)
+		end(ui)
+		end_view(ui)
+		frame(&ui.tree, {200, 100})
+		return n
+	}
+	n := swatch(&ui, false)
+	d := node_get(&ui.tree, n)
+	style := d.style
+	testing.expect(t, d.access.role == .Toggle_Button && .Pressed not_in d.access.states, "off")
+	swatch(&ui, true)
+	testing.expect(t, d.access.role == .Toggle_Button && .Pressed in d.access.states, "on")
+	testing.expect(t, d.style == style, "and drawn no differently")
+	swatch(&ui, nil)
+	testing.expect(t, d.access.role == .Button && .Pressed not_in d.access.states, "a plain button again")
+	swatch(&ui, true)
+	swatch(&ui, true, on = false)
+	testing.expect(t, d.access.role == .None && .Pressed not_in d.access.states, "and nothing at all")
+}
+
 } // when ODIN_TEST

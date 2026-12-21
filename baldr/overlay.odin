@@ -653,7 +653,8 @@ SELECT_FIT_MAX :: f32(420)
 // toggle it; an outside press or Escape closes it); choosing an option
 // sends its index through `on_change` and closes. An option too long for
 // `width` is cut with "…" on one line. Roles: Combo_Box trigger (with a
-// popup, Expanded while open), Menu with Menu_Items.
+// popup, Expanded while open) whose value is the option it shows, Menu with
+// Menu_Items.
 select :: proc(ui: ^Ui($Msg), selected: int, options: []string, on_change: Handler(Msg, int) = nil,
 	placeholder: string = "Select…", width: f32 = 200, disabled := false, label: string = "",
 	tag: u64 = 0, key: u64 = 0, loc := #caller_location) -> Node {
@@ -670,6 +671,7 @@ select :: proc(ui: ^Ui($Msg), selected: int, options: []string, on_change: Handl
 	d.tag = tag
 	valid := selected >= 0 && selected < len(options)
 	set_name(t, n, label if label != "" else placeholder)
+	set_value_text(t, n, options[selected] if valid else placeholder)
 	set_disabled(t, n, disabled)
 	is_open := ui.open[n]
 	popup_states(d, is_open) // it opens a popup: Has_Popup, Expanded while open

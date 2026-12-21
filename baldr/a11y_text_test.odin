@@ -80,6 +80,52 @@ a_fields_value_is_what_it_holds :: proc(t: ^testing.T) {
 	testing.expect_value(t, n.value_text, "•••")
 }
 
+@(private = "file")
+Drop_Down :: enum { Select, Unpicked, Date, No_Date, Time, Colour }
+
+// A drop-down says what it is set to, or what it shows when nothing is
+// picked, and goes on saying it when the frame that built it is long over.
+@(test)
+a_drop_down_says_what_it_is_set_to :: proc(t: ^testing.T) {
+	ui: Ui(Test_Msg)
+	ui_init(&ui)
+	defer ui_destroy(&ui)
+	fields: [Drop_Down]Node
+	build :: proc(ui: ^Ui(Test_Msg), fields: ^[Drop_Down]Node, picked: int) {
+		begin_view(ui)
+		column(ui)
+		styles := []string{"Body", strings.concatenate({"Head", "ing 1"}, context.temp_allocator)}
+		fields[.Select] = select(ui, picked, styles, label = "Paragraph style", key = 1)
+		fields[.Unpicked] = select(ui, -1, styles, label = "Font", placeholder = "Mixed", key = 2)
+		fields[.Date] = date_field(ui, {2026, 9, 11}, label = "Due", key = 3)
+		fields[.No_Date] = date_field(ui, {}, label = "Paid", key = 4)
+		fields[.Time] = time_field(ui, {hour = 15, minute = 30}, label = "Starts", clock = .H24, key = 5)
+		fields[.Colour] = color_field(ui, rgb(0x3366CC), label = "Ink", key = 6)
+		end(ui)
+		end_view(ui)
+		frame(&ui.tree, {400, 600})
+		// the next frame's scratch lands where this one's was
+		free_all(context.temp_allocator)
+		junk := make([]u8, 16 * 1024, context.temp_allocator)
+		for &b in junk do b = '?'
+	}
+	build(&ui, &fields, 0)
+	build(&ui, &fields, 1)
+	with_window(&ui)
+	defer a11y_test_reset()
+	want := [Drop_Down]string{
+		.Select = "Heading 1", .Unpicked = "Mixed", .Date = "11/09/2026", .No_Date = "Pick a date", .Time = "15:30", .Colour = "#3366cc",
+	}
+	for n, which in fields {
+		id, _ := a11y_id(0, n)
+		obj, ok := a11y_obj(id)
+		testing.expectf(t, ok && obj.role == .Combo_Box && obj.has_text && !obj.editable, "%v: text to read and not to type in", which)
+		testing.expectf(t, obj.value_text == want[which], "%v is %q, says %q", which, want[which], obj.value_text)
+		info, _ := a11y_obj_text(id)
+		testing.expectf(t, info.text == want[which], "%v: and reads as %q", which, info.text)
+	}
+}
+
 // A terminal's screen is text to read, not a quantity with a number.
 @(test)
 a_terminals_screen_is_text_to_a_reader :: proc(t: ^testing.T) {

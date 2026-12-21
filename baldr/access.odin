@@ -32,10 +32,10 @@ Access :: struct {
 	role:                  Role,
 	name:                  string,
 	describe:              string,
-	name_owned, desc_owned: bool,
+	name_owned, desc_owned, value_owned: bool,
 	value, value_min, value_max: f32,
 	has_value:             bool,
-	value_text:            string, // text_input hook: a field's contents (bullets for password); aliases the widget's storage
+	value_text:            string, // what it holds or is set to, as it is read (bullets for password): aliases the widget's storage, or is the tree's (set_value_text)
 	states:                bit_set[A11y_State; u16],
 	live:                  Live,
 	labelled_by, described_by, controls: Node,
@@ -103,6 +103,18 @@ set_describe :: proc(t: ^Tree, n: Node, desc: string) {
 	if d.access.desc_owned do delete(d.access.describe, t.allocator)
 	d.access.describe = strings.clone(desc, t.allocator)
 	d.access.desc_owned = true
+}
+
+// set_value_text sets what a reader says a control is set to, for a widget that
+// keeps no such text itself: a drop-down's pick. Copied, since a reader may ask
+// long after the build that worked it out.
+@(private)
+set_value_text :: proc(t: ^Tree, n: Node, text: string) {
+	d := node_get(t, n)
+	if d == nil || (d.access.value_owned && d.access.value_text == text) do return
+	if d.access.value_owned do delete(d.access.value_text, t.allocator)
+	d.access.value_text = strings.clone(text, t.allocator)
+	d.access.value_owned = true
 }
 
 // popup_states marks a node that opens a popup (a menu, a list, a picker):

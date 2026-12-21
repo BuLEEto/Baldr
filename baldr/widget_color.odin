@@ -244,8 +244,8 @@ color_parse_hex :: proc(s: string) -> (c: Color, ok: bool) {
 
 // color_field is the drop-down form: a swatch and the hex, opening a
 // color_picker in a popover on click, Enter or Space; Escape or a press
-// elsewhere closes it. Accessibility: Combo_Box named `label` described
-// by the hex, with a popup, Expanded while open.
+// elsewhere closes it. Accessibility: Combo_Box named `label` with the hex
+// as its value, with a popup, Expanded while open.
 //
 //	baldr.color_field(ui, s.accent, proc(e: baldr.Ev(baldr.Color)) -> Msg { return Set_Accent{e.value} }, label = "Accent")
 color_field :: proc(ui: ^Ui($Msg), color: Color, on_change: Handler(Msg, Color) = nil, label: string = "Colour",
@@ -264,7 +264,7 @@ color_field :: proc(ui: ^Ui($Msg), color: Color, on_change: Handler(Msg, Color) 
 	set_name(t, n, label)
 	set_disabled(t, n, disabled)
 	hex := color_hex(color)
-	if d.access.describe != hex do set_describe(t, n, hex)
+	set_value_text(t, n, hex)
 	is_open := ui.open[n]
 	popup_states(d, is_open) // it opens a popup: Has_Popup, Expanded while open
 	// The swatch leads, so the start is the inset rather than a drop-down's padding.

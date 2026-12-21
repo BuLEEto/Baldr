@@ -406,6 +406,7 @@ date_field :: proc(ui: ^Ui($Msg), date: Date, on_change: Handler(Msg, Date) = ni
 	set_name(t, n, label)
 	set_disabled(t, n, disabled)
 	shown := date_short(t, date) if date_valid(date) else ""
+	set_value_text(t, n, shown if shown != "" else "Pick a date")
 	if full := date_text(t, date); d.access.describe != full do set_describe(t, n, full)
 	is_open := ui.open[n]
 	popup_states(d, is_open) // it opens a popup: Has_Popup, Expanded while open

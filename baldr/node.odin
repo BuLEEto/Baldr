@@ -843,8 +843,9 @@ node_free_owned :: proc(t: ^Tree, d: ^Node_Data) {
 	}
 	if d.access.name_owned    do delete(d.access.name, t.allocator)
 	if d.access.desc_owned    do delete(d.access.describe, t.allocator)
-	d.access.name, d.access.describe = "", ""
-	d.access.name_owned, d.access.desc_owned = false, false
+	if d.access.value_owned   do delete(d.access.value_text, t.allocator)
+	d.access.name, d.access.describe, d.access.value_text = "", "", ""
+	d.access.name_owned, d.access.desc_owned, d.access.value_owned = false, false, false
 }
 
 // node_first / node_next iterate children: `for c := node_first(t, p); c != NODE_NONE; c = node_next(t, c)`.

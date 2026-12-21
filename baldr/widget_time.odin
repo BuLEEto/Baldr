@@ -133,7 +133,7 @@ time_picker :: proc(ui: ^Ui($Msg), time: Time_Of_Day, on_change: Handler(Msg, Ti
 	st.border_w = lk.focus_border_width if focused else lk.border_width
 	st.border = lk.focus_border if focused else lk.border
 	set_style(t, n, st)
-	d.access.value_text = time_text(t, ts.value, seconds, clock)
+	set_value_text(t, n, time_text(t, ts.value, seconds, clock))
 
 	open_scope(ui, n, loc)
 	h := int(ts.value.hour)
@@ -546,7 +546,7 @@ time_field :: proc(ui: ^Ui($Msg), time: Time_Of_Day, on_change: Handler(Msg, Tim
 	set_name(t, n, label)
 	set_disabled(t, n, disabled)
 	shown := time_text(t, time, seconds, clock)
-	d.access.value_text = shown
+	set_value_text(t, n, shown)
 	is_open := ui.open[n]
 	popup_states(d, is_open) // it opens a popup: Has_Popup, Expanded while open
 	set_layout(t, n, Layout_Props{axis = .Row, align = .Center, justify = .Space_Between, width = width, min_h = lk.min_height,

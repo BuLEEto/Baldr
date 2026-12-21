@@ -55,6 +55,10 @@ version may break the API; every break is listed here.
   in, take back or select, from the keyboard, an input method or a screen
   reader; the toolkit draws the caret, blinks it and keeps it in view.
   `examples/40_page_editor` is one.
+- `pressed` on `clickable`: a control the app draws itself can say it is on or
+  off, as a `button` can.
+- Icons for alignment (`Text_Align_Start`, `_Center`, `_End`, `_Justify`),
+  indents (`List_Indent_Increase`, `_Decrease`), `Superscript` and `Subscript`.
 
 ### Changed
 
@@ -91,6 +95,9 @@ version may break the API; every break is listed here.
   divider or the window's edge were also given to a `pointer_samples` or
   `pointer_track` node under them: dragging the bar over a document selected in
   it, and closing a menu over a canvas drew on it.
+- A `select`, `date_field` and `color_field` tell a screen reader what they are
+  set to. It heard the label and no more. A `time_field`'s answer could be
+  garbage, read from memory the frame had let go of.
 - On macOS the value a screen reader is given for a field or an editor was always
   empty. It is the text now, and a paragraph's is its words.
 - A `terminal` offers its screen to screen readers as text. It was never listed

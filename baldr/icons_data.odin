@@ -196,6 +196,14 @@ Icon :: enum u16 {
 	Picture_In_Picture,
 	Sparkles,
 	Wand_Sparkles,
+	Text_Align_Start,
+	Text_Align_Center,
+	Text_Align_End,
+	Text_Align_Justify,
+	List_Indent_Decrease,
+	List_Indent_Increase,
+	Superscript,
+	Subscript,
 }
 
 ICON_NAMES := [Icon]string{
@@ -388,6 +396,14 @@ ICON_NAMES := [Icon]string{
 	.Picture_In_Picture = "picture-in-picture",
 	.Sparkles = "sparkles",
 	.Wand_Sparkles = "wand-sparkles",
+	.Text_Align_Start = "text-align-start",
+	.Text_Align_Center = "text-align-center",
+	.Text_Align_End = "text-align-end",
+	.Text_Align_Justify = "text-align-justify",
+	.List_Indent_Decrease = "list-indent-decrease",
+	.List_Indent_Increase = "list-indent-increase",
+	.Superscript = "superscript",
+	.Subscript = "subscript",
 }
 
 @(rodata)
@@ -581,4 +597,12 @@ ICON_PATHS := [Icon]string{
 	.Picture_In_Picture = "M21 9V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h4 | M14 13H20A2 2 0 0 1 22 15V18A2 2 0 0 1 20 20H14A2 2 0 0 1 12 18V15A2 2 0 0 1 14 13Z",
 	.Sparkles = "M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z | M20 2v4 | M22 4h-4 | M2 20A2 2 0 1 0 6 20A2 2 0 1 0 2 20Z",
 	.Wand_Sparkles = "m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72 | m14 7 3 3 | M5 6v4 | M19 14v4 | M10 2v2 | M7 8H3 | M21 16h-4 | M11 3H9",
+	.Text_Align_Start = "M21 5H3 | M15 12H3 | M17 19H3",
+	.Text_Align_Center = "M21 5H3 | M17 12H7 | M19 19H5",
+	.Text_Align_End = "M21 5H3 | M21 12H9 | M21 19H7",
+	.Text_Align_Justify = "M3 5h18 | M3 12h18 | M3 19h18",
+	.List_Indent_Decrease = "M21 5H11 | M21 12H11 | M21 19H11 | m7 8-4 4 4 4",
+	.List_Indent_Increase = "M21 5H11 | M21 12H11 | M21 19H11 | m3 8 4 4-4 4",
+	.Superscript = "m4 19 8-8 | m12 19-8-8 | M20 12h-4c0-1.5.442-2 1.5-2.5S20 8.334 20 7.002c0-.472-.17-.93-.484-1.29a2.105 2.105 0 0 0-2.617-.436c-.42.239-.738.614-.899 1.06",
+	.Subscript = "m4 5 8 8 | m12 5-8 8 | M20 19h-4c0-1.5.44-2 1.5-2.5S20 15.33 20 14c0-.47-.17-.93-.48-1.29a2.11 2.11 0 0 0-2.62-.44c-.42.24-.74.62-.9 1.07",
 }

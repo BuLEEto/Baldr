@@ -4748,7 +4748,7 @@ color_field :: proc(ui: ^Ui($Msg), color: Color, on_change: Handler(Msg, Color) 
 	width: f32 = 150, disabled := false, tag: u64 = 0, key: u64 = 0, loc := #caller_location) -> Node
 ```
 
-color_field is the drop-down form: a swatch and the hex, opening a color_picker in a popover on click, Enter or Space; Escape or a press elsewhere closes it. Accessibility: Combo_Box named `label` described by the hex, with a popup, Expanded while open.  baldr.color_field(ui, s.accent, proc(e: baldr.Ev(baldr.Color)) -> Msg { return Set_Accent{e.value} }, label = "Accent")
+color_field is the drop-down form: a swatch and the hex, opening a color_picker in a popover on click, Enter or Space; Escape or a press elsewhere closes it. Accessibility: Combo_Box named `label` with the hex as its value, with a popup, Expanded while open.  baldr.color_field(ui, s.accent, proc(e: baldr.Ev(baldr.Color)) -> Msg { return Set_Accent{e.value} }, label = "Accent")
 
 ## widget_chip.odin
 
@@ -5611,7 +5611,7 @@ select :: proc(ui: ^Ui($Msg), selected: int, options: []string, on_change: Handl
 	tag: u64 = 0, key: u64 = 0, loc := #caller_location) -> Node
 ```
 
-select is a drop-down: a trigger showing the selected option, and a popup list while open. `width = 0` sizes it to its widest option at the text size in force (the desktop's included), so the box does not change as options are picked. Open state is the widget's own (click, Enter, Space toggle it; an outside press or Escape closes it); choosing an option sends its index through `on_change` and closes. An option too long for `width` is cut with "…" on one line. Roles: Combo_Box trigger (with a popup, Expanded while open), Menu with Menu_Items.
+select is a drop-down: a trigger showing the selected option, and a popup list while open. `width = 0` sizes it to its widest option at the text size in force (the desktop's included), so the box does not change as options are picked. Open state is the widget's own (click, Enter, Space toggle it; an outside press or Escape closes it); choosing an option sends its index through `on_change` and closes. An option too long for `width` is cut with "…" on one line. Roles: Combo_Box trigger (with a popup, Expanded while open) whose value is the option it shows, Menu with Menu_Items.
 
 ### `dialog`
 
@@ -7304,10 +7304,10 @@ Access :: struct {
 	role:                  Role,
 	name:                  string,
 	describe:              string,
-	name_owned, desc_owned: bool,
+	name_owned, desc_owned, value_owned: bool,
 	value, value_min, value_max: f32,
 	has_value:             bool,
-	value_text:            string, // text_input hook: a field's contents (bullets for password); aliases the widget's storage
+	value_text:            string, // what it holds or is set to, as it is read (bullets for password): aliases the widget's storage, or is the tree's (set_value_text)
 	states:                bit_set[A11y_State; u16],
 	live:                  Live,
 	labelled_by, described_by, controls: Node,
@@ -8239,11 +8239,11 @@ Clickable: a container that takes a click as a whole.
 ```odin
 clickable :: proc(ui: ^Ui($Msg), n: Node, on_click: Maybe(Msg), label := "", on_context: Maybe(Msg) = nil,
 	on_scroll: Handler(Msg, Scroll) = nil, on_double_click: Maybe(Msg) = nil, focus_on_click := true, tag: u64 = 0,
-	on_middle_click: Maybe(Msg) = nil,
+	on_middle_click: Maybe(Msg) = nil, pressed: Maybe(bool) = nil,
 	loc := #caller_location)
 ```
 
-clickable makes container `n` (a card, a column) one control that takes a click as a whole: a click on it, or Enter or Space while it has focus, sends `on_click`, while the controls inside it keep their own clicks (a notification card taking its default action, its buttons their own). It is one Tab stop and shows the hover and press a list row does. `on_context` is what a right-click on it, or the Menu key while it has focus, sends (a pinned tile's Unpin). For assistive technology it is a Button named `label` (the card's title). nil makes it plain again. `on_scroll` is a wheel or touchpad scroll over it, the leftover part of a step kept between scrolls as a button's is — for a control too small to be a button that still steps with the wheel. `tag` is echoed back in `Ev.tag` (0 leaves the node's own tag as it is). `on_double_click` is the second of two clicks close in time and place, arriving after that click's `on_click`; a third click starts a new pair. `on_middle_click` is a middle press and release on it (a tab closing), which no keyboard reaches: offer the same thing elsewhere too. `on_double_click`, `on_context`, `on_scroll` and `on_middle_click` hang off the click, so `on_click = nil` drops them too (passing one without an `on_click` is a diagnostic); a node that should answer those but not a plain click wants a `pointer_area`, or an `on_click` the app ignores. A control needs its double-click here: a `pointer_area` on a control never pairs presses, because its press stops at the hovered node, which is the area itself.  c := baldr.card(ui, key = n.id) baldr.clickable(ui, c, Msg(Open{n.id}), label = n.summary)
+clickable makes container `n` (a card, a column) one control that takes a click as a whole: a click on it, or Enter or Space while it has focus, sends `on_click`, while the controls inside it keep their own clicks (a notification card taking its default action, its buttons their own). It is one Tab stop and shows the hover and press a list row does. `on_context` is what a right-click on it, or the Menu key while it has focus, sends (a pinned tile's Unpin). For assistive technology it is a Button named `label` (the card's title). nil makes it plain again. `on_scroll` is a wheel or touchpad scroll over it, the leftover part of a step kept between scrolls as a button's is — for a control too small to be a button that still steps with the wheel. `tag` is echoed back in `Ev.tag` (0 leaves the node's own tag as it is). `on_double_click` is the second of two clicks close in time and place, arriving after that click's `on_click`; a third click starts a new pair. `on_middle_click` is a middle press and release on it (a tab closing), which no keyboard reaches: offer the same thing elsewhere too. `pressed` makes it a toggle to a reader, on or off (a colour's swatch, a format the app draws itself), as `button`'s does; how it looks on is the app's to draw. `on_double_click`, `on_context`, `on_scroll` and `on_middle_click` hang off the click, so `on_click = nil` drops them too (passing one without an `on_click` is a diagnostic); a node that should answer those but not a plain click wants a `pointer_area`, or an `on_click` the app ignores. A control needs its double-click here: a `pointer_area` on a control never pairs presses, because its press stops at the hovered node, which is the area itself.  c := baldr.card(ui, key = n.id) baldr.clickable(ui, c, Msg(Open{n.id}), label = n.summary)
 
 ## color.odin
 

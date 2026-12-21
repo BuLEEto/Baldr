@@ -20,7 +20,9 @@ import "core:strings"
 // second of two clicks close in time and place, arriving after that click's
 // `on_click`; a third click starts a new pair. `on_middle_click` is a middle
 // press and release on it (a tab closing), which no keyboard reaches: offer
-// the same thing elsewhere too. `on_double_click`, `on_context`, `on_scroll`
+// the same thing elsewhere too. `pressed` makes it a toggle to a reader, on or
+// off (a colour's swatch, a format the app draws itself), as `button`'s does;
+// how it looks on is the app's to draw. `on_double_click`, `on_context`, `on_scroll`
 // and `on_middle_click` hang off the click, so `on_click = nil` drops them
 // too (passing one without an `on_click` is a diagnostic); a node that
 // should answer those but not a plain click wants a `pointer_area`, or an
@@ -32,7 +34,7 @@ import "core:strings"
 //	baldr.clickable(ui, c, Msg(Open{n.id}), label = n.summary)
 clickable :: proc(ui: ^Ui($Msg), n: Node, on_click: Maybe(Msg), label := "", on_context: Maybe(Msg) = nil,
 	on_scroll: Handler(Msg, Scroll) = nil, on_double_click: Maybe(Msg) = nil, focus_on_click := true, tag: u64 = 0,
-	on_middle_click: Maybe(Msg) = nil,
+	on_middle_click: Maybe(Msg) = nil, pressed: Maybe(bool) = nil,
 	loc := #caller_location) {
 	t := &ui.tree
 	d := node_get(t, n)
@@ -64,7 +66,8 @@ clickable :: proc(ui: ^Ui($Msg), n: Node, on_click: Maybe(Msg), label := "", on_
 			delete_key(&ui.middle_clicks, n)  // …and its middle
 			delete_key(&ui.click_pairs, n)
 			d.flags -= {.Focusable}
-			if d.access.role == .Button do d.access.role = .None // its builder gives it its own role again
+			if d.access.role == .Button || d.access.role == .Toggle_Button do d.access.role = .None // its builder gives it its own role again
+			d.access.states -= {.Pressed}
 			mark_paint_dirty(t, n)
 			mark_layout_dirty(t, n) // no longer a target: back to its own size (target_min)
 		}
@@ -89,10 +92,13 @@ clickable :: proc(ui: ^Ui($Msg), n: Node, on_click: Maybe(Msg), label := "", on_
 	}
 	// A button, unless it is a custom widget that named its own role (a
 	// rating that is a slider): that role is what a reader should hear.
-	own_role := n in t.customs && d.access.role != .None && d.access.role != .Group
-	if .Focusable not_in d.flags || (d.access.role != .Button && !own_role) {
+	on_now, toggles := pressed.?
+	want: Role = .Toggle_Button if toggles else .Button
+	own_role := n in t.customs && d.access.role != .None && d.access.role != .Group && !(toggles && d.access.role == .Button)
+	if toggles && on_now { d.access.states += {.Pressed} } else { d.access.states -= {.Pressed} }
+	if .Focusable not_in d.flags || (d.access.role != want && !own_role) {
 		d.flags += {.Focusable}
-		if !own_role do d.access.role = .Button
+		if !own_role do d.access.role = want
 		mark_paint_dirty(t, n)
 		mark_layout_dirty(t, n) // a target now: it grows to a finger or the theme's min_target
 	}
