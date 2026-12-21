@@ -59,8 +59,10 @@ version may break the API; every break is listed here.
   off, as a `button` can.
 - Icons for alignment (`Text_Align_Start`, `_Center`, `_End`, `_Justify`),
   indents (`List_Indent_Increase`, `_Decrease`), `Superscript` and `Subscript`,
-  comments (`Message_Square`, `_Plus`, `_Text`) and tracked changes
-  (`Check_Check`, `File_Diff`).
+  comments (`Message_Square`, `_Plus`, `_Text`), tracked changes
+  (`Check_Check`, `File_Diff`), drawing (`Shapes`, `Type`, `Bring_To_Front`,
+  `Send_To_Back`), charts (`Chart_Column`, `_Line`, `_Pie`) and
+  `Table_Of_Contents`.
 - `html` on `paste`: `Pasted.html` is what was copied as formatted text, from a
   word processor, a browser or `copy_html`, as UTF-8 and without the heading
   Windows programs put before it.

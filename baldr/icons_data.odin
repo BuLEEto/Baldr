@@ -209,6 +209,14 @@ Icon :: enum u16 {
 	Message_Square_Text,
 	Check_Check,
 	File_Diff,
+	Shapes,
+	Type,
+	Bring_To_Front,
+	Send_To_Back,
+	Table_Of_Contents,
+	Chart_Column,
+	Chart_Line,
+	Chart_Pie,
 }
 
 ICON_NAMES := [Icon]string{
@@ -414,6 +422,14 @@ ICON_NAMES := [Icon]string{
 	.Message_Square_Text = "message-square-text",
 	.Check_Check = "check-check",
 	.File_Diff = "file-diff",
+	.Shapes = "shapes",
+	.Type = "type",
+	.Bring_To_Front = "bring-to-front",
+	.Send_To_Back = "send-to-back",
+	.Table_Of_Contents = "table-of-contents",
+	.Chart_Column = "chart-column",
+	.Chart_Line = "chart-line",
+	.Chart_Pie = "chart-pie",
 }
 
 @(rodata)
@@ -620,4 +636,12 @@ ICON_PATHS := [Icon]string{
 	.Message_Square_Text = "M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z | M7 11h10 | M7 15h6 | M7 7h8",
 	.Check_Check = "M18 6 7 17l-5-5 | m22 10-7.5 7.5L13 16",
 	.File_Diff = "M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z | M9 10h6 | M12 13V7 | M9 17h6",
+	.Shapes = "M8.3 10a.7.7 0 0 1-.626-1.079L11.4 3a.7.7 0 0 1 1.198-.043L16.3 8.9a.7.7 0 0 1-.572 1.1Z | M4 14H9A1 1 0 0 1 10 15V20A1 1 0 0 1 9 21H4A1 1 0 0 1 3 20V15A1 1 0 0 1 4 14Z | M14 17.5A3.5 3.5 0 1 0 21 17.5A3.5 3.5 0 1 0 14 17.5Z",
+	.Type = "M12 4v16 | M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2 | M9 20h6",
+	.Bring_To_Front = "M10 8H14A2 2 0 0 1 16 10V14A2 2 0 0 1 14 16H10A2 2 0 0 1 8 14V10A2 2 0 0 1 10 8Z | M4 10a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2 | M14 20a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2v-4a2 2 0 0 0-2-2",
+	.Send_To_Back = "M16 14H20A2 2 0 0 1 22 16V20A2 2 0 0 1 20 22H16A2 2 0 0 1 14 20V16A2 2 0 0 1 16 14Z | M4 2H8A2 2 0 0 1 10 4V8A2 2 0 0 1 8 10H4A2 2 0 0 1 2 8V4A2 2 0 0 1 4 2Z | M7 14v1a2 2 0 0 0 2 2h1 | M14 7h1a2 2 0 0 1 2 2v1",
+	.Table_Of_Contents = "M16 5H3 | M16 12H3 | M16 19H3 | M21 5h.01 | M21 12h.01 | M21 19h.01",
+	.Chart_Column = "M3 3v16a2 2 0 0 0 2 2h16 | M18 17V9 | M13 17V5 | M8 17v-3",
+	.Chart_Line = "M3 3v16a2 2 0 0 0 2 2h16 | m19 9-5 5-4-4-3 3",
+	.Chart_Pie = "M21 12c.552 0 1.005-.449.95-.998a10 10 0 0 0-8.953-8.951c-.55-.055-.998.398-.998.95v8a1 1 0 0 0 1 1z | M21.21 15.89A10 10 0 1 1 8 2.83",
 }

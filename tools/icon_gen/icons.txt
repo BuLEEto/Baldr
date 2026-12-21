@@ -201,3 +201,11 @@ message-square-plus
 message-square-text
 check-check
 file-diff
+shapes
+type
+bring-to-front
+send-to-back
+table-of-contents
+chart-column
+chart-line
+chart-pie
