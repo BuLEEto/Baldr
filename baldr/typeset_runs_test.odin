@@ -342,4 +342,67 @@ real_small_capitals_come_from_the_face :: proc(t: ^testing.T) {
 	}
 }
 
+// A run without kerning is as wide as its letters.
+@(test)
+a_run_without_kerning_keeps_every_letters_own_width :: proc(t: ^testing.T) {
+	te: Text_Engine; tr: Tree
+	fixture(t, &te, &tr)
+	defer { tree_destroy(&tr); text_engine_destroy(&te) }
+
+	text := "AVATAR"
+	plain, ok0 := typeset(&tr, text, Typeset_Style{size = 40})
+	testing.expect(t, ok0, "typeset")
+	defer typeset_destroy(&plain)
+	runs := []Typeset_Run{{end = len(text), no_kerning = true}}
+	ts, ok := typeset(&tr, text, Typeset_Style{size = 40, runs = runs})
+	testing.expect(t, ok, "typeset")
+	defer typeset_destroy(&ts)
+
+	own: f32
+	for g in ts.glyphs do own += f32(runa.font_glyph_advance(g.font, g.id)) * g.scale
+	testing.expectf(t, near(ts.lines[0].rect.w, own), "its letters' widths and no more: %v vs %v", ts.lines[0].rect.w, own)
+	testing.expectf(t, plain.lines[0].rect.w < own - 1, "where kerning draws them together: %v vs %v", plain.lines[0].rect.w, own)
+
+	// and only that run: the same word after it is kerned as ever
+	both := []Typeset_Run{{end = len(text), no_kerning = true}, {end = 2 * len(text)}}
+	two, ok2 := typeset(&tr, "AVATARAVATAR", Typeset_Style{size = 40, runs = both})
+	testing.expect(t, ok2, "typeset")
+	defer typeset_destroy(&two)
+	testing.expectf(t, near(two.lines[0].rect.w, own + plain.lines[0].rect.w), "the run beside it keeps its kerning: %v vs %v",
+		two.lines[0].rect.w, own + plain.lines[0].rect.w)
+}
+
+// A run without ligatures draws each character's own glyph.
+@(test)
+a_run_without_ligatures_keeps_its_letters_apart :: proc(t: ^testing.T) {
+	te: Text_Engine; tr: Tree
+	fixture(t, &te, &tr)
+	defer { tree_destroy(&tr); text_engine_destroy(&te) }
+
+	own_glyphs :: proc(ts: ^Typeset) -> int {
+		n := 0
+		for g in ts.glyphs do if g.id == runa.font_lookup_glyph(g.font, rune(ts.text[g.start])) do n += 1
+		return n
+	}
+	text := "a->b" // the theme's face draws "->" as an arrow
+	plain, ok0 := typeset(&tr, text, Typeset_Style{size = 20})
+	testing.expect(t, ok0, "typeset")
+	defer typeset_destroy(&plain)
+	testing.expect(t, own_glyphs(&plain) < len(text), "joined unless asked")
+
+	runs := []Typeset_Run{{end = len(text), no_ligatures = true}}
+	ts, ok := typeset(&tr, text, Typeset_Style{size = 20, runs = runs})
+	testing.expect(t, ok, "typeset")
+	defer typeset_destroy(&ts)
+	testing.expect_value(t, len(ts.glyphs), len(text))
+	testing.expect_value(t, own_glyphs(&ts), len(text))
+
+	// every switch at once, which is all the room a plan has for them
+	all := []Typeset_Run{{end = len(text), small_caps = true, no_kerning = true, no_ligatures = true}}
+	every, ok2 := typeset(&tr, text, Typeset_Style{size = 20, runs = all})
+	testing.expect(t, ok2, "typeset")
+	defer typeset_destroy(&every)
+	testing.expect_value(t, own_glyphs(&every), len(text))
+}
+
 }

@@ -45,6 +45,11 @@ version may break the API; every break is listed here.
   window, and cannot be dropped on another one yet. `examples/39_tear_off`
   shows it all.
 - `on_middle_click` on `clickable`, as `button` has.
+- `no_kerning` and `no_ligatures` on `Typeset_Run`: a document that has them
+  off, as some word processors do until asked, can end its lines where the
+  program that made it does.
+- `scale` on `typeset_view` and `typeset_view_line_at`: a page set once and
+  drawn at any zoom, its glyphs rasterised at the size they show.
 
 ### Changed
 
@@ -77,6 +82,8 @@ version may break the API; every break is listed here.
 
 ### Fixed
 
+- Text over 512 device pixels an em was not drawn at all, nor was a glyph wider
+  than an atlas page: a large clock on a dense screen, a title zoomed into.
 - A bar's popover, menu or submenu could fail to open, or open and not be drawn,
   until something else woke the app: up to a second later, or at the next input.
   The bar drawing a frame in the same moment was taken to have dealt with the

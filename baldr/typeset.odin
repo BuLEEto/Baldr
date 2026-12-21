@@ -166,8 +166,9 @@ TYPESET_LAST_HYPHEN_DEMERITS :: f32(1e6)
 // reaches, so the first covers `0 ..< runs[0].end` and the last must end at
 // `len(text)`. `family`, `size`, `weight` and `tracking` take the style's
 // value when left empty or zero; the flags (`italic`, `small_caps`,
-// `underline`, `strike`) are the run's own, since a `false` cannot be told
-// from unset. So once a text has runs, every run says whether it is italic.
+// `no_kerning`, `no_ligatures`, `underline`, `strike`) are the run's own,
+// since a `false` cannot be told from unset. So once a text has runs, every
+// run says whether it is italic.
 //
 // **A run boundary breaks shaping**, as a style change does in any
 // typesetter: a ligature or a kern never spans one. Set a word in italic and
@@ -180,6 +181,8 @@ Typeset_Run :: struct {
 	weight:      int,    // 0 takes the style's
 	italic:      bool,
 	small_caps:  bool,   // set the run's lowercase letters as the face's own small capitals (`smcp`), where it has them
+	no_kerning:  bool,   // every letter keeps its own width: no pair such as "AV" is drawn together
+	no_ligatures: bool,  // "fi" stays two letters, and the face's contextual alternates (`calt`) are off too; joins a script cannot do without stay
 	shift:       f32,    // the baseline moves up by this many pixels: a superscript is positive, a subscript negative
 	tracking:    f32,    // thousandths of an em; 0 takes the style's
 	ink:         Color,  // what to draw it in; a zero alpha takes the colour the draw call was given
@@ -331,7 +334,7 @@ Typeset_Plan :: struct {
 	descent:  f32, // pixels below it, positive
 	natural:  f32, // the face's own baseline-to-baseline, in pixels
 	shift:    f32, // the run's baseline shift
-	feats:    [1]runa.Feature_Setting, // the OpenType features this run asks for by tag
+	feats:    [5]runa.Feature_Setting, // the OpenType features this run sets by tag: `smcp`, `kern` and runa.NO_LIGATURES' three
 	nfeat:    int,                     // how many of them: `feats[:nfeat]` is what the shaper is given
 }
 
@@ -436,11 +439,16 @@ typeset_plan :: proc(te: ^Text_Engine, r: Typeset_Run) -> (p: Typeset_Plan, ok: 
 	// applies `smcp` where the font carries it and ignores the tag where it
 	// does not, which leaves the run in its ordinary letters rather than in
 	// scaled-down capitals (typeset_small_caps_ready).
-	if r.small_caps {
-		p.feats[0] = runa.feature("smcp")
-		p.nfeat = 1
-	}
+	if r.small_caps do typeset_plan_feature(&p, runa.feature("smcp"))
+	if r.no_kerning do typeset_plan_feature(&p, runa.feature("kern", false))
+	if r.no_ligatures do for f in runa.NO_LIGATURES do typeset_plan_feature(&p, f)
 	return p, true
+}
+
+@(private)
+typeset_plan_feature :: proc "contextless" (p: ^Typeset_Plan, f: runa.Feature_Setting) {
+	p.feats[p.nfeat] = f
+	p.nfeat += 1
 }
 
 // typeset_object_at is the object standing at byte `at`, or -1.

@@ -12,6 +12,10 @@
 // It is also the place to look at what `theme_on_ground` derives: press
 // Tab to see the focus ring on each ground, hover the chapter buttons, and
 // compare the page against the strip outside the area at the foot.
+//
+// Zoom with the bar's buttons, or Ctrl+= and Ctrl+-: the page is set once and
+// drawn at a scale, so no line ever ends elsewhere, and the app's own picture
+// in the prose is scaled with it.
 package main
 
 import "core:strings"
@@ -22,11 +26,13 @@ Msg :: union {
 	Open_Menu,
 	Close_Menu,
 	Chapter,
+	Zoom,
 }
 Pick       :: struct { ground: int }
 Open_Menu  :: struct {}
 Close_Menu :: struct {}
 Chapter    :: struct { by: int }
+Zoom       :: struct { by: int }
 
 Ground :: struct {
 	name:            string,
@@ -54,8 +60,14 @@ SEAL_W   :: f32(22)
 SEAL_H   :: f32(22)
 SEAL_DROP :: f32(4)
 
+// PAGE_W is the measure the prose is set to, at any zoom.
+PAGE_W :: f32(420)
+
+ZOOMS := []f32{0.75, 1, 1.25, 1.5, 2, 3, 5}
+
 State :: struct {
 	ground:  int,
+	zoom:    int,            // into ZOOMS
 	chapter: int,
 	menu:    bool,
 	page:    baldr.Typeset,  // the prose, laid out once per ground and width
@@ -108,6 +120,8 @@ view :: proc(s: ^State, ui: ^baldr.Ui(Msg)) {
 	g := GROUNDS[s.ground]
 	page := baldr.theme_on_ground(ui.tree.theme, g.bg, g.ink, g.accent, g.name)
 
+	baldr.shortcut(ui, "Ctrl+=", Zoom{+1})
+	baldr.shortcut(ui, "Ctrl+-", Zoom{-1})
 	baldr.column(ui, flex = 1); defer baldr.end(ui)
 	// Everything in here is the reader's own: the bar, the page and the
 	// controls under it.
@@ -121,6 +135,8 @@ view :: proc(s: ^State, ui: ^baldr.Ui(Msg)) {
 				baldr.button(ui, "Previous chapter", Chapter{-1}, variant = .Ghost, icon = .Chevron_Left, icon_only = true)
 				baldr.button(ui, "Next chapter", Chapter{+1}, variant = .Ghost, icon = .Chevron_Right, icon_only = true)
 				baldr.text(ui, fmt_chapter(s.chapter), role = .Caption, flex = 1, align = .Center)
+				baldr.button(ui, "Zoom out", Zoom{-1}, variant = .Ghost, icon = .Zoom_Out, icon_only = true, disabled = s.zoom == 0)
+				baldr.button(ui, "Zoom in", Zoom{+1}, variant = .Ghost, icon = .Zoom_In, icon_only = true, disabled = s.zoom == len(ZOOMS) - 1)
 				menu := baldr.button(ui, "Appearance", Open_Menu{}, variant = .Ghost)
 				// …and the menu it opens is the window's, not the page's: it is
 				// a surface over the whole window.
@@ -137,22 +153,23 @@ view :: proc(s: ^State, ui: ^baldr.Ui(Msg)) {
 		}
 		baldr.separator(ui)
 		{ // the page
-			baldr.column(ui, padding = .xl, gap = .md, flex = 1); {
+			k := ZOOMS[s.zoom]
+			baldr.scroll(ui, padding = .xl, gap = .md, flex = 1, content_width = PAGE_W * k); {
 				defer baldr.end(ui)
-				page_for(s, ui, 420)
+				page_for(s, ui, PAGE_W)
 				if len(s.page.lines) > 0 {
 					// A stack: the page, and the app's own pictures over it at
 					// the rectangles the typesetter handed back. Nothing about
 					// the picture is the toolkit's — it only kept the room.
 					baldr.stack(ui); {
 						defer baldr.end(ui)
-						baldr.typeset_view(ui, &s.page, ink = g.ink)
+						baldr.typeset_view(ui, &s.page, ink = g.ink, scale = k)
 						for o, i in s.page.objects {
 							// the offset is a container's, so each picture rides in
 							// one placed where the line left room for it
-							baldr.column(ui, offset = {o.rect.x, o.rect.y}, key = u64(i) + 1); {
+							baldr.column(ui, offset = {o.rect.x * k, o.rect.y * k}, key = u64(i) + 1); {
 								defer baldr.end(ui)
-								baldr.image(ui, &s.seal, width = o.rect.w, height = o.rect.h, radius = 3, label = o.label)
+								baldr.image(ui, &s.seal, width = o.rect.w * k, height = o.rect.h * k, radius = 3 * k, label = o.label)
 							}
 						}
 					}
@@ -177,7 +194,7 @@ fmt_chapter :: proc(n: int) -> string {
 main :: proc() {
 	baldr.run(baldr.App(State, Msg){
 		title = "Reading", app_id = "baldr.reading", size = {620, 620},
-		init = proc() -> State { return {seal = seal_image()} },
+		init = proc() -> State { return {seal = seal_image(), zoom = 1} },
 		update = proc(s: ^State, m: Msg) -> baldr.Cmd(Msg) {
 			switch v in m {
 			case Pick:
@@ -186,6 +203,7 @@ main :: proc() {
 			case Open_Menu:  s.menu = true
 			case Close_Menu: s.menu = false
 			case Chapter:    s.chapter = clamp(s.chapter + v.by, 0, 3)
+			case Zoom:       s.zoom = clamp(s.zoom + v.by, 0, len(ZOOMS) - 1)
 			}
 			return {}
 		},

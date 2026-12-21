@@ -76,7 +76,7 @@ FONT_FILES := [Font_File][]u8{
 ATLAS_PAGE_SIZE :: 1024
 
 // MAX_GLYPH_PX is the largest device px-per-em that is rasterised into the
-// atlas. Larger text lays out and measures normally but emits no glyphs.
+// atlas. Larger text is drawn from a bitmap of this size or less, enlarged.
 MAX_GLYPH_PX :: 512
 
 // MAX_TEXT_SIZE is the largest logical font size that is measured or laid
@@ -589,6 +589,22 @@ glyph_slot :: proc(te: ^Text_Engine, font: ^runa.Font, gid: runa.Glyph_ID, px: f
 	if ok do slot = s
 	te.glyphs[key] = Glyph_Entry{slot = slot, ok = ok}
 	return
+}
+
+// glyph_slot_any is glyph_slot for text of any size: a zoomed page's title, a
+// clock across a whole screen. A glyph too large for the atlas, or too wide
+// for one of its pages, is rasterised smaller, and `up` is how many times
+// larger to draw it: from its exact origin, as it has no subpixel shift. `up`
+// is 1 when the bitmap is the size asked for.
+@(private)
+glyph_slot_any :: proc(te: ^Text_Engine, font: ^runa.Font, gid: runa.Glyph_ID, px: f32, subpx: u8) -> (slot: runa.Atlas_Slot, up: f32, ok: bool) {
+	if slot, ok = glyph_slot(te, font, gid, px, subpx); ok || !(px > 0) || px > 1e6 do return slot, 1, ok
+	r := f32(MAX_GLYPH_PX)
+	for r >= px do r /= 2
+	for ; r >= 64; r /= 2 { // at 64 px an em, a page holds a glyph 16 em wide
+		if slot, ok = glyph_slot(te, font, gid, r, 0); ok do return slot, px / r, true
+	}
+	return {}, 1, false
 }
 
 // Positions in one shaped line, whose glyphs come in visual order whatever

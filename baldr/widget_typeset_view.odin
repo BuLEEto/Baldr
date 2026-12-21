@@ -13,7 +13,9 @@ import "core:strings"
 //
 // Nothing is laid out here: a type-size change re-lays the chapter once, and
 // turning pages costs only drawing. Each glyph is rasterised at its run's
-// size in device pixels, so the page is crisp at any scale.
+// size in device pixels, so the page is crisp at any scale. A document shown
+// at a zoom is therefore set once and drawn with `scale`: setting it again at
+// another size could end its lines elsewhere.
 //
 // The Typeset belongs to the app and must outlive every build that names it:
 // the node holds a pointer, not a copy, and so does the screen reader's text.
@@ -30,6 +32,7 @@ Typeset_View_State :: struct {
 	ts:           ^Typeset,
 	serial:       u64,    // the Typeset's serial when last read: a freed address can be reused, a serial is not
 	first, count: int,
+	scale:        f32,    // what the Typeset's pixels are multiplied by
 	ink:          Color,
 	over:         f32,    // how far the glyphs reach outside the box (typeset_view_overhang)
 	read:         string, // the text a reader is given: the Typeset's own bytes, or a cleaned copy
@@ -41,6 +44,14 @@ Typeset_View_State :: struct {
 // Typeset's box and as tall as the lines it draws, so a column of them
 // stacks into a page with the paragraph spacing the app puts between them.
 //
+// `scale` draws it that many times the size it was set at (a document's zoom;
+// 1, the default, is as set), the glyphs rasterised at the size they show.
+// The node is `scale` times the size too, while `width` is the node's own and
+// is not scaled. The Typeset does not change, so what it answers is still in
+// its own pixels: divide a pointer's position by `scale` for `typeset_hit`,
+// multiply `typeset_caret`, `typeset_rects` and `Typeset.objects` by it, and
+// give it to `typeset_view_line_at`.
+//
 // `ink` is what text is drawn in — the theme's own text colour when it is
 // left out. A run that carries its own `ink` keeps it, which is how a link,
 // dimmed text or a sepia theme's colours reach the page; a run whose ink has
@@ -50,7 +61,7 @@ Typeset_View_State :: struct {
 // accessible text, the paragraph's source over those lines, so a word broken
 // across a line is still one word and the drawn hyphen is not in it.
 typeset_view :: proc(ui: ^Ui($Msg), ts: ^Typeset, first: int = 0, count: int = -1,
-	ink: Color = {}, label: string = "", width: f32 = 0, flex: f32 = 0,
+	ink: Color = {}, label: string = "", width: f32 = 0, flex: f32 = 0, scale: f32 = 1,
 	key: u64 = 0, loc := #caller_location) -> Node {
 	n, created := reconcile_child(ui, .Custom, key, loc)
 	t := &ui.tree
@@ -65,15 +76,17 @@ typeset_view :: proc(ui: ^Ui($Msg), ts: ^Typeset, first: int = 0, count: int = -
 
 	lo, hi := typeset_view_range(ts, first, count)
 	serial := ts.serial if ts != nil else 0
+	k := scale if scale > 0 else 1
 	changed := st.ts != ts || st.serial != serial || st.first != lo || st.count != hi - lo
-	if changed || st.ink != ink {
-		st.ts, st.serial, st.first, st.count, st.ink = ts, serial, lo, hi - lo, ink
+	rescaled := st.scale != k
+	if changed || rescaled || st.ink != ink {
+		st.ts, st.serial, st.first, st.count, st.scale, st.ink = ts, serial, lo, hi - lo, k, ink
 		mark_paint_dirty(t, n)
 	}
-	if changed || created {
-		st.over = typeset_view_overhang(ts, lo, hi, width if width > 0 else typeset_view_width(ts))
-		typeset_view_set_read(t, st, ts, lo, hi)
+	if changed || rescaled || created {
+		st.over = typeset_view_overhang(ts, lo, hi, width / k if width > 0 else typeset_view_width(ts), k)
 	}
+	if changed || created do typeset_view_set_read(t, st, ts, lo, hi)
 
 	// The box changes under a surviving node when the chapter is re-laid
 	// out. Writing the size straight into the node would skip the relayout
@@ -81,7 +94,7 @@ typeset_view :: proc(ui: ^Ui($Msg), ts: ^Typeset, first: int = 0, count: int = -
 	// size and the layout props go through a comparison, as in `image` and
 	// `lines`.
 	w, h := typeset_view_size(ts, lo, hi)
-	box := [2]f32{width if width > 0 else w, h}
+	box := [2]f32{width if width > 0 else w * k, h * k}
 	if ck, ok := d.kind.(Custom_Kind); !ok || ck.size != box || ck.overhang != st.over {
 		d.kind = Custom_Kind{size = box, paint = typeset_view_paint, overhang = st.over}
 		mark_layout_dirty(t, n)
@@ -104,13 +117,15 @@ typeset_view_width :: proc(ts: ^Typeset) -> f32 {
 // node's box, so damage and culling cover the ink and not only the measure:
 // hanging punctuation sits outside the margin on purpose, and a dropped
 // capital or an oversized run does the same. A surviving node repaints only
-// its own bounds, so without this the overhang would be clipped.
+// its own bounds, so without this the overhang would be clipped. `w` is the
+// measure in the Typeset's pixels; what comes back is in the node's, `k`
+// times those.
 //
 // Glyphs are measured by advance box and face ascent/descent, not outlines
 // (`typeset_ink` walks outlines, too costly per build), so ink past its own
 // advance — a swash, a deep italic tail — is not counted.
 @(private)
-typeset_view_overhang :: proc(ts: ^Typeset, lo, hi: int, w: f32) -> f32 {
+typeset_view_overhang :: proc(ts: ^Typeset, lo, hi: int, w, k: f32) -> f32 {
 	if ts == nil || lo >= hi do return 0
 	y0 := ts.lines[lo].rect.y
 	h: f32
@@ -126,7 +141,7 @@ typeset_view_overhang :: proc(ts: ^Typeset, lo, hi: int, w: f32) -> f32 {
 			over = max(over, -g.x0, g.x1 - w, -top, bot - h)
 		}
 	}
-	return math.ceil(max(over, 0))
+	return math.ceil(max(over, 0) * k)
 }
 
 // typeset_view_set_read keeps the text a screen reader is given: the
@@ -211,18 +226,20 @@ typeset_view_paint :: proc(t: ^Tree, n: Node, d: ^Node_Data, l: ^Layer) {
 	if disabled_within(t, n) do ink = t.theme.color.on_surface_muted
 	append(&l.cmds, Draw_Typeset{
 		pos = {d.abs.x, d.abs.y}, ts = st.ts, first = st.first, count = st.count,
-		color = ink, scale = 1,
+		color = ink, scale = st.scale,
 	})
 }
 
 // typeset_view_line_at is the line of `ts` under `y`, measured from the top
-// of the range a typeset_view drew, or -1 past its end. It is what turns a
-// click on a page into a place in the text, together with `typeset_hit`.
-typeset_view_line_at :: proc(ts: ^Typeset, first, count: int, y: f32) -> int {
+// of the range a typeset_view drew at `scale`, or -1 past its end. It is what
+// turns a click on a page into a place in the text, together with
+// `typeset_hit`.
+typeset_view_line_at :: proc(ts: ^Typeset, first, count: int, y: f32, scale: f32 = 1) -> int {
 	lo, hi := typeset_view_range(ts, first, count)
+	k := scale if scale > 0 else 1
 	top: f32
 	for i in lo ..< hi {
-		h := ts.lines[i].rect.h
+		h := ts.lines[i].rect.h * k
 		if y < top + h do return i
 		top += h
 	}

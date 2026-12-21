@@ -87,6 +87,54 @@ is_integral :: proc(r: [4]f32) -> bool {
 	return true
 }
 
+// Text past the largest size the atlas takes, and a glyph wider than one of
+// its pages, are drawn from a smaller bitmap rather than not at all.
+@(test)
+text_too_large_for_the_atlas_is_still_drawn :: proc(t: ^testing.T) {
+	te: Text_Engine
+	tr: Tree
+	n := text_tree(t, &te, &tr, "Clock", 400, {4000, 2000})
+	defer { tree_destroy(&tr); text_engine_destroy(&te) }
+	out := make([dynamic]gpu.Cmd, context.temp_allocator)
+	render_prepare(&tr, 1, nil, &out)
+	fits := glyphs_of(out[:])
+	testing.expect_value(t, len(fits), len("Clock"))
+
+	clear(&out)
+	render_prepare(&tr, 2, nil, &out)
+	over := glyphs_of(out[:])
+	testing.expect_value(t, len(over), len(fits))
+	for g, i in over do for e in 0 ..< 4 {
+		testing.expectf(t, abs(g.rect[e] - 2 * fits[i].rect[e]) <= 4, "letter %d: %v is twice %v", i, g.rect, fits[i].rect)
+	}
+	// a stretched bitmap is sampled half a texel in, clear of its neighbours on the page
+	inset :: proc(g: gpu.Glyph) -> f32 { x := g.uv[0] * f32(ATLAS_PAGE_SIZE); return x - math.floor(x) }
+	for g, i in over do testing.expectf(t, abs(inset(g) - 0.5) < 0.01, "letter %d is sampled %v texels in", i, inset(g))
+	for g, i in fits do testing.expectf(t, inset(g) == 0, "letter %d is drawn pixel for pixel: %v", i, inset(g))
+
+	// an arrow 2.7 ems long: within the size, and wider than a page
+	set_text(&tr, n, "\U0001F852")
+	frame(&tr, {4000, 2000})
+	clear(&out)
+	render_prepare(&tr, 0.5, nil, &out)
+	short := glyphs_of(out[:])
+	clear(&out)
+	render_prepare(&tr, 1.25, nil, &out)
+	long := glyphs_of(out[:])
+	testing.expect(t, len(short) == 1 && len(long) == 1, "drawn at both sizes")
+	if len(short) == 1 && len(long) == 1 {
+		testing.expectf(t, long[0].rect[2] > f32(ATLAS_PAGE_SIZE), "no page could hold it: %v px", long[0].rect[2])
+		testing.expectf(t, abs(long[0].rect[2] - 2.5 * short[0].rect[2]) <= 5, "%v is two and a half times %v", long[0].rect, short[0].rect)
+	}
+
+	// a glyph with no ink draws nothing at any size
+	set_text(&tr, n, " ")
+	frame(&tr, {4000, 2000})
+	clear(&out)
+	render_prepare(&tr, 2, nil, &out)
+	testing.expect_value(t, len(glyphs_of(out[:])), 0)
+}
+
 @(test)
 render_scales_and_snaps_rects :: proc(t: ^testing.T) {
 	tr: Tree

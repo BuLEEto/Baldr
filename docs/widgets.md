@@ -221,6 +221,16 @@ place, through `typeset_view`'s accessible text — without it a name set as
 a picture would go missing from the sentence. `examples/33_reading` sets
 one in its page.
 
+**A document's page.** `typeset_view(…, scale)` draws a setting at a zoom:
+set the page once, in points, and change only `scale`, since setting it
+again at another size can end its lines elsewhere. The glyphs are
+rasterised at the size they show. Everything the Typeset answers stays in
+its own pixels, so divide a pointer's position by the scale before
+`typeset_hit`, and multiply a caret, a selection or an object's rectangle by
+it. To end lines where the program that made the document does, set each
+run's `no_kerning` and `no_ligatures` as the document has them: some word
+processors have both off until asked.
+
 **Canvases.** Textures the app draws into on the GPU. Get the app's `Gpu`
 with the `gpu_open` command. `canvas_create(g, size, format, space)` makes
 an `.RGBA8`, `.RGBA16` or `.RGBA32F` canvas in `.sRGB`, `.Display_P3`,

@@ -2,6 +2,7 @@ package baldr
 
 @(require) import "core:strings"
 @(require) import "core:testing"
+@(require) import "baldr:gpu"
 
 // Test files are part of the package, so everything that imports Baldr
 // type-checks them too: they sit behind this `when` so an app does not pay
@@ -351,6 +352,132 @@ a_typeset_view_claims_the_room_a_drop_cap_needs :: proc(t: ^testing.T) {
 	over: f32
 	if ck, ok2 := d.kind.(Custom_Kind); ok2 do over = ck.overhang
 	testing.expectf(t, over > d.abs.h, "the letter reaches below the line it is drawn with: %v px against a %v px line", over, d.abs.h)
+}
+
+// tv_page draws one paragraph at `scale` with a line of text under it, in the
+// window's corner.
+@(private = "file")
+tv_page :: proc(ui: ^Ui(TV_Msg), ts: ^Typeset, scale: f32, width: f32 = 0) -> (para, below: Node) {
+	begin_view(ui)
+	column(ui)
+	para = typeset_view(ui, ts, scale = scale, width = width, key = 1)
+	below = text(ui, "under it", key = 2)
+	end(ui)
+	end_view(ui)
+	frame(&ui.tree, {1200, 900})
+	return
+}
+
+// tv_glyphs is what the paragraph puts on the screen at `device` px to the
+// logical one: its glyphs, in order, without the line under it.
+@(private = "file")
+tv_glyphs :: proc(ui: ^Ui(TV_Msg), ts: ^Typeset, device: f32) -> []gpu.Glyph {
+	cmds := make([dynamic]gpu.Cmd, context.temp_allocator)
+	render_prepare(&ui.tree, device, nil, &cmds)
+	out := make([dynamic]gpu.Glyph, context.temp_allocator)
+	for c in cmds do if g, ok := c.(gpu.Glyph); ok do append(&out, g)
+	n := 0
+	for g in ts.glyphs do if _, _, ok := glyph_slot_any(ui.tree.text, g.font, g.id, 20, 0); ok do n += 1
+	return out[:min(n, len(out))]
+}
+
+// A document's zoom: the setting stays, and the page is drawn at another size
+// as a screen of that many times the pixels would draw it.
+@(test)
+a_typeset_view_draws_a_page_at_a_zoom :: proc(t: ^testing.T) {
+	te: Text_Engine; ui: Ui(TV_Msg)
+	tv_fixture(t, &te, &ui)
+	defer { ui_destroy(&ui); text_engine_destroy(&te) }
+	ts := tv_para(t, &ui.tree)
+	defer typeset_destroy(&ts)
+
+	tv_page(&ui, &ts, 1)
+	dense := tv_glyphs(&ui, &ts, 2) // as set, on a screen with twice the pixels
+	n, below := tv_page(&ui, &ts, 2)
+	zoomed := tv_glyphs(&ui, &ts, 1)
+	testing.expect(t, len(dense) > 50, "the paragraph is drawn")
+	testing.expect_value(t, len(zoomed), len(dense))
+	for g, i in zoomed do testing.expectf(t, g.rect == dense[i].rect && g.uv == dense[i].uv, "glyph %d is rasterised for its size, not stretched: %v vs %v", i, g.rect, dense[i].rect)
+
+	d := node_get(&ui.tree, n)
+	testing.expectf(t, abs(d.abs.w - 2 * ts.size.x) < 0.01 && abs(d.abs.h - 2 * ts.size.y) < 0.01, "and the node is twice the size: %v vs %v", d.abs, ts.size)
+	testing.expect(t, node_get(&ui.tree, below).abs.y >= 2 * ts.size.y - 0.01, "so what follows is below it")
+
+	// zoomed back out under the same node, which hears of it
+	back, _ := tv_page(&ui, &ts, 0.5)
+	testing.expect_value(t, back, n)
+	testing.expectf(t, abs(node_get(&ui.tree, n).abs.h - ts.size.y / 2) < 0.01, "%v vs %v", node_get(&ui.tree, n).abs.h, ts.size.y / 2)
+	v, _ := tv_drawn(&ui)
+	testing.expect_value(t, v.scale, f32(0.5))
+
+	// a scale that is no scale draws it as set
+	tv_page(&ui, &ts, 0)
+	testing.expectf(t, abs(node_get(&ui.tree, n).abs.h - ts.size.y) < 0.01, "%v vs %v", node_get(&ui.tree, n).abs.h, ts.size.y)
+
+	// `width` is the node's own, whatever the scale
+	tv_page(&ui, &ts, 2, 500)
+	testing.expect_value(t, node_get(&ui.tree, n).abs.w, f32(500))
+}
+
+// A click on a zoomed page finds the line drawn there.
+@(test)
+a_zoomed_typeset_view_finds_the_line_under_a_point :: proc(t: ^testing.T) {
+	te: Text_Engine; ui: Ui(TV_Msg)
+	tv_fixture(t, &te, &ui)
+	defer { ui_destroy(&ui); text_engine_destroy(&te) }
+	ts := tv_para(t, &ui.tree)
+	defer typeset_destroy(&ts)
+
+	h := ts.lines[2].rect.h
+	testing.expect_value(t, typeset_view_line_at(&ts, 2, 3, 3 * h - 1, scale = 3), 2)
+	testing.expect_value(t, typeset_view_line_at(&ts, 2, 3, 3 * h + 1, scale = 3), 3)
+	testing.expect_value(t, typeset_view_line_at(&ts, 2, 3, 0.5 * h + 1, scale = 0.5), 3)
+	testing.expect_value(t, typeset_view_line_at(&ts, 2, 3, 9 * h + 1, scale = 3), -1)
+}
+
+// What hangs outside the box hangs as much further when the page is zoomed,
+// so the room claimed for it grows too.
+@(test)
+a_zoomed_typeset_view_claims_the_room_its_ink_needs :: proc(t: ^testing.T) {
+	te: Text_Engine; ui: Ui(TV_Msg)
+	tv_fixture(t, &te, &ui)
+	defer { ui_destroy(&ui); text_engine_destroy(&te) }
+	ts, ok := typeset(&ui.tree, "a sentence, and more.", Typeset_Style{size = 16, hanging_punctuation = true})
+	testing.expect(t, ok, "typeset")
+	defer typeset_destroy(&ts)
+	reach: f32
+	for g in ts.glyphs do if !g.blank do reach = max(reach, g.x1)
+	testing.expect(t, reach > ts.size.x, "the stop hangs")
+
+	tv_page(&ui, &ts, 1) // the node is there already, and only the scale changes
+	n, _ := tv_page(&ui, &ts, 6)
+	d := node_get(&ui.tree, n)
+	b := paint_bounds(d)
+	testing.expectf(t, b.x + b.w >= d.abs.x + 6 * reach - 0.01, "the painted bounds reach the ink: %v against %v", b.x + b.w, d.abs.x + 6 * reach)
+}
+
+// A title past the largest size the atlas takes is drawn from a smaller
+// bitmap, in the same place at the same size: zooming in never loses it.
+@(test)
+a_title_zoomed_past_the_atlas_is_still_drawn :: proc(t: ^testing.T) {
+	te: Text_Engine; ui: Ui(TV_Msg)
+	tv_fixture(t, &te, &ui)
+	defer { ui_destroy(&ui); text_engine_destroy(&te) }
+	ts, ok := typeset(&ui.tree, "Kestrel", Typeset_Style{size = 100})
+	testing.expect(t, ok, "typeset")
+	defer typeset_destroy(&ts)
+
+	tv_page(&ui, &ts, 5)
+	fits := tv_glyphs(&ui, &ts, 1)
+	tv_page(&ui, &ts, 10)
+	testing.expect(t, 10 * 100 > MAX_GLYPH_PX, "past the limit")
+	over := tv_glyphs(&ui, &ts, 1)
+	testing.expect_value(t, len(fits), len("Kestrel"))
+	testing.expect_value(t, len(over), len(fits))
+	for g, i in over {
+		f := fits[i].rect
+		for e in 0 ..< 4 do testing.expectf(t, abs(g.rect[e] - 2 * f[e]) <= 4, "letter %d: %v is twice %v", i, g.rect, f)
+	}
 }
 
 }

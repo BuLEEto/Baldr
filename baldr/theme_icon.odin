@@ -266,10 +266,8 @@ render_theme_icon :: proc(te: ^Text_Engine, t: ^Tree, v: Draw_Theme_Icon, s: f32
 	if !ok do return
 	ensure_pages(te, sink)
 	uv := slot.uv_rect
-	if int(slot.px_size.x) != px { // a stand-in of another size, scaled to the box: sampled half a texel in, clear of its atlas neighbours
-		hu := (uv[2] - uv[0]) / f32(slot.px_size.x) / 2
-		hv := (uv[3] - uv[1]) / f32(slot.px_size.y) / 2
-		uv = {uv[0] + hu, uv[1] + hv, uv[2] - hu, uv[3] - hv}
+	if int(slot.px_size.x) != px { // a stand-in of another size, scaled to the box
+		uv = slot_uv_scaled(slot)
 	}
 	append(out, gpu.Glyph{
 		rect  = {math.round((v.rect.x + (v.rect.w - side) / 2) * s), math.round((v.rect.y + (v.rect.h - side) / 2) * s), f32(px), f32(px)},

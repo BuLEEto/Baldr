@@ -247,12 +247,12 @@ render_text :: proc(te: ^Text_Engine, v: Draw_Text, s: f32, sink: ^Atlas_Sink, o
 			gy := baseline - g.y_offset * s // GPOS y placement is up-positive
 			fx := math.floor(gx)
 			subpx := u8(int((gx - fx) * 4)) & 3
-			if slot, ok := glyph_slot(te, g.font, g.glyph_id, px * k, subpx); ok {
+			if slot, up, ok := glyph_slot_any(te, g.font, g.glyph_id, px * k, subpx); ok {
 				ensure_pages(te, sink)
 				format := runa.Atlas_Format.RGBA8 if slot.is_color else runa.Atlas_Format.Alpha8
 				append(out, gpu.Glyph{
-					rect  = {fx + slot.bearing.x / k, math.round(gy) + slot.bearing.y / k, f32(slot.px_size.x) / k, f32(slot.px_size.y) / k},
-					uv    = slot.uv_rect,
+					rect  = glyph_rect(slot, {fx if up == 1 else gx, math.round(gy)}, up / k),
+					uv    = slot.uv_rect if up == 1 else slot_uv_scaled(slot),
 					page  = te.pages[format][slot.page_index].page,
 					color = v.color,
 					angle = v.angle,
@@ -302,20 +302,39 @@ render_typeset :: proc(te: ^Text_Engine, v: Draw_Typeset, s: f32, sink: ^Atlas_S
 			gy := baseline + (g.pos.y - l.baseline) * k * s // the run's shift and the glyph's own GPOS offset
 			fx := math.floor(gx)
 			subpx := u8(int((gx - fx) * 4)) & 3
-			if slot, ok := glyph_slot(te, g.font, g.id, px, subpx); ok {
+			if slot, up, ok := glyph_slot_any(te, g.font, g.id, px, subpx); ok {
 				ensure_pages(te, sink)
 				format := runa.Atlas_Format.RGBA8 if slot.is_color else runa.Atlas_Format.Alpha8
 				ink := v.color
 				if int(g.run) < len(ts.runs) && ts.runs[g.run].ink.a > 0 do ink = ts.runs[g.run].ink
 				append(out, gpu.Glyph{
-					rect  = {fx + slot.bearing.x, math.round(gy) + slot.bearing.y, f32(slot.px_size.x), f32(slot.px_size.y)},
-					uv    = slot.uv_rect,
+					rect  = glyph_rect(slot, {fx if up == 1 else gx, math.round(gy)}, up),
+					uv    = slot.uv_rect if up == 1 else slot_uv_scaled(slot),
 					page  = te.pages[format][slot.page_index].page,
 					color = ink,
 				})
 			}
 		}
 	}
+}
+
+// glyph_rect is where a glyph's bitmap goes for an origin at `at` (device
+// px), drawn `k` times the size it was rasterised.
+@(private)
+glyph_rect :: proc "contextless" (slot: runa.Atlas_Slot, at: [2]f32, k: f32) -> [4]f32 {
+	return {at.x + slot.bearing.x * k, at.y + slot.bearing.y * k, f32(slot.px_size.x) * k, f32(slot.px_size.y) * k}
+}
+
+// slot_uv_scaled is a slot's place on its page for a bitmap drawn larger than
+// it is: half a texel in all round, or smoothing would mix in the edge of
+// whatever is packed beside it. Not for a small bitmap, whose thin letters
+// it would widen.
+@(private)
+slot_uv_scaled :: proc "contextless" (slot: runa.Atlas_Slot) -> [4]f32 {
+	uv := slot.uv_rect
+	hu := (uv[2] - uv[0]) / f32(slot.px_size.x) / 2
+	hv := (uv[3] - uv[1]) / f32(slot.px_size.y) / 2
+	return {uv[0] + hu, uv[1] + hv, uv[2] - hu, uv[3] - hv}
 }
 
 // typeset_rules draws one line's underlines and strikes: each run's stretch

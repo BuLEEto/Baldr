@@ -11397,7 +11397,7 @@ ATLAS_PAGE_SIZE is the side of every atlas page in device px. Alpha pages are 1 
 MAX_GLYPH_PX :: 512
 ```
 
-MAX_GLYPH_PX is the largest device px-per-em that is rasterised into the atlas. Larger text lays out and measures normally but emits no glyphs.
+MAX_GLYPH_PX is the largest device px-per-em that is rasterised into the atlas. Larger text is drawn from a bitmap of this size or less, enlarged.
 
 ### `MAX_TEXT_SIZE`
 
@@ -11795,6 +11795,8 @@ Typeset_Run :: struct {
 	weight:      int,    // 0 takes the style's
 	italic:      bool,
 	small_caps:  bool,   // set the run's lowercase letters as the face's own small capitals (`smcp`), where it has them
+	no_kerning:  bool,   // every letter keeps its own width: no pair such as "AV" is drawn together
+	no_ligatures: bool,  // "fi" stays two letters, and the face's contextual alternates (`calt`) are off too; joins a script cannot do without stay
 	shift:       f32,    // the baseline moves up by this many pixels: a superscript is positive, a subscript negative
 	tracking:    f32,    // thousandths of an em; 0 takes the style's
 	ink:         Color,  // what to draw it in; a zero alpha takes the colour the draw call was given
@@ -11803,7 +11805,7 @@ Typeset_Run :: struct {
 }
 ```
 
-Typeset_Run is a stretch of the text set differently from its neighbours: a word in italic, a footnote's raised number, a title in another face (a book's paragraph is runs, not one style). Runs are in order and together cover the text; `end` is the byte the run reaches, so the first covers `0 ..< runs[0].end` and the last must end at `len(text)`. `family`, `size`, `weight` and `tracking` take the style's value when left empty or zero; the flags (`italic`, `small_caps`, `underline`, `strike`) are the run's own, since a `false` cannot be told from unset. So once a text has runs, every run says whether it is italic.  **A run boundary breaks shaping**, as a style change does in any typesetter: a ligature or a kern never spans one. Set a word in italic and the "fi" where the italic starts is two glyphs, which is right — the two halves are in different faces.
+Typeset_Run is a stretch of the text set differently from its neighbours: a word in italic, a footnote's raised number, a title in another face (a book's paragraph is runs, not one style). Runs are in order and together cover the text; `end` is the byte the run reaches, so the first covers `0 ..< runs[0].end` and the last must end at `len(text)`. `family`, `size`, `weight` and `tracking` take the style's value when left empty or zero; the flags (`italic`, `small_caps`, `no_kerning`, `no_ligatures`, `underline`, `strike`) are the run's own, since a `false` cannot be told from unset. So once a text has runs, every run says whether it is italic.  **A run boundary breaks shaping**, as a style change does in any typesetter: a ligature or a kern never spans one. Set a word in italic and the "fi" where the italic starts is two glyphs, which is right — the two halves are in different faces.
 
 ### `typeset_small_caps_ready`
 
@@ -12876,7 +12878,7 @@ typeset_view: a range of a laid-out paragraph's lines, drawn in the UI — a boo
 
 A page is the end of one paragraph, some whole ones, and the start of another. The app lays each paragraph out once with `typeset` (lines with byte ranges, heights and baselines), decides where the page breaks, and builds one of these per paragraph on the page, naming which lines to draw.
 
-Nothing is laid out here: a type-size change re-lays the chapter once, and turning pages costs only drawing. Each glyph is rasterised at its run's size in device pixels, so the page is crisp at any scale.
+Nothing is laid out here: a type-size change re-lays the chapter once, and turning pages costs only drawing. Each glyph is rasterised at its run's size in device pixels, so the page is crisp at any scale. A document shown at a zoom is therefore set once and drawn with `scale`: setting it again at another size could end its lines elsewhere.
 
 The Typeset belongs to the app and must outlive every build that names it: the node holds a pointer, not a copy, and so does the screen reader's text. Lay out in `update`, keep it in the app's state, and `typeset_destroy` it when the chapter or the type size changes.
 
@@ -12889,19 +12891,19 @@ baldr.typeset_view(ui, &s.paras[i].ts, first = 4, count = 9)
 
 ```odin
 typeset_view :: proc(ui: ^Ui($Msg), ts: ^Typeset, first: int = 0, count: int = -1,
-	ink: Color = {}, label: string = "", width: f32 = 0, flex: f32 = 0,
+	ink: Color = {}, label: string = "", width: f32 = 0, flex: f32 = 0, scale: f32 = 1,
 	key: u64 = 0, loc := #caller_location) -> Node
 ```
 
-typeset_view draws lines `first ..< first + count` of `ts` (a `count` of -1, the default, is the rest of them). The node is as wide as the Typeset's box and as tall as the lines it draws, so a column of them stacks into a page with the paragraph spacing the app puts between them.  `ink` is what text is drawn in — the theme's own text colour when it is left out. A run that carries its own `ink` keeps it, which is how a link, dimmed text or a sepia theme's colours reach the page; a run whose ink has no alpha takes this one.  `label` names the node for a screen reader; the words themselves are its accessible text, the paragraph's source over those lines, so a word broken across a line is still one word and the drawn hyphen is not in it.
+typeset_view draws lines `first ..< first + count` of `ts` (a `count` of -1, the default, is the rest of them). The node is as wide as the Typeset's box and as tall as the lines it draws, so a column of them stacks into a page with the paragraph spacing the app puts between them.  `scale` draws it that many times the size it was set at (a document's zoom; 1, the default, is as set), the glyphs rasterised at the size they show. The node is `scale` times the size too, while `width` is the node's own and is not scaled. The Typeset does not change, so what it answers is still in its own pixels: divide a pointer's position by `scale` for `typeset_hit`, multiply `typeset_caret`, `typeset_rects` and `Typeset.objects` by it, and give it to `typeset_view_line_at`.  `ink` is what text is drawn in — the theme's own text colour when it is left out. A run that carries its own `ink` keeps it, which is how a link, dimmed text or a sepia theme's colours reach the page; a run whose ink has no alpha takes this one.  `label` names the node for a screen reader; the words themselves are its accessible text, the paragraph's source over those lines, so a word broken across a line is still one word and the drawn hyphen is not in it.
 
 ### `typeset_view_line_at`
 
 ```odin
-typeset_view_line_at :: proc(ts: ^Typeset, first, count: int, y: f32) -> int
+typeset_view_line_at :: proc(ts: ^Typeset, first, count: int, y: f32, scale: f32 = 1) -> int
 ```
 
-typeset_view_line_at is the line of `ts` under `y`, measured from the top of the range a typeset_view drew, or -1 past its end. It is what turns a click on a page into a place in the text, together with `typeset_hit`.
+typeset_view_line_at is the line of `ts` under `y`, measured from the top of the range a typeset_view drew at `scale`, or -1 past its end. It is what turns a click on a page into a place in the text, together with `typeset_hit`.
 
 ## zoom.odin
 
