@@ -61,10 +61,11 @@ Sample_Area :: struct($Msg: typeid) {
 // sample through `on_samples`: all of them while a press that began on it
 // is held, wherever they go, through to the release; and with `hover`,
 // while the pointer or pen is over it with nothing held too (a brush
-// outline following the pen). They come in one message a frame. A pen's
-// tip also presses and drags as the left button everywhere else, so the
-// rest of the window works with it; `pointer_track` still gives the one
-// position a frame for what needs no more. nil stops it.
+// outline following the pen). A press that something over it takes (a scroll
+// bar, a popover it closes, a divider) is not one of them. They come in one
+// message a frame. A pen's tip also presses and drags as the left button
+// everywhere else, so the rest of the window works with it; `pointer_track`
+// still gives the one position a frame for what needs no more. nil stops it.
 pointer_samples :: proc(ui: ^Ui($Msg), n: Node, on_samples: Handler(Msg, Pointer_Samples), hover := false) {
 	if node_get(&ui.tree, n) == nil do return
 	if !handler_live(on_samples) {
@@ -84,6 +85,12 @@ pointer_samples :: proc(ui: ^Ui($Msg), n: Node, on_samples: Handler(Msg, Pointer
 // that lets the last button go is its last held sample.
 pointer_sample :: proc(ui: ^Ui($Msg), s: Pointer_Sample, pos: [2]f32) {
 	if len(ui.sample_areas) == 0 do return
+	if (s.kind == .Press || s.kind == .Release) && s.button in ui.pointer.taken { // a scroll bar's, a popover's…: no canvas's
+		if s.kind == .Press do return
+		ui.pointer.taken -= {s.button}
+		if s.buttons == {} do for _, &a in ui.sample_areas do a.held = false
+		return
+	}
 	t := &ui.tree
 	hit := hit_test(t, pos)
 	for n, &a in ui.sample_areas {

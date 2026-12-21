@@ -87,6 +87,10 @@ version may break the API; every break is listed here.
 
 ### Fixed
 
+- A press on a scroll bar, one that closed a popover, and one on a split's
+  divider or the window's edge were also given to a `pointer_samples` or
+  `pointer_track` node under them: dragging the bar over a document selected in
+  it, and closing a menu over a canvas drew on it.
 - On macOS the value a screen reader is given for a field or an editor was always
   empty. It is the text now, and a paragraph's is its words.
 - A `terminal` offers its screen to screen readers as text. It was never listed

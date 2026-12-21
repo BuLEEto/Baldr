@@ -20,6 +20,7 @@ Pointer :: struct {
 	middle_pressed: Node, // node a middle press landed on: a release over it sends its middle-click message
 	area_held:   Node, // pointer area a left press landed on, until the release: it keeps its cursor (pointer_area.odin)
 	buttons:     Mouse_Buttons, // held now (a pen's tip is Left)
+	taken:       Mouse_Buttons, // …of these, the presses something over the content took (press_taken)
 	clicks:      Click_Count,   // the presses of one button in a row, for a sample's `clicks` (pointer_samples.odin)
 	// The platform's own time for the latest button event, in ms, set by the
 	// run loop. Multi-clicks are timed on this, never on `Tree.now_ms`, which
@@ -218,13 +219,26 @@ middle_click :: proc(ui: ^Ui($Msg), pressed: bool, pos: [2]f32) -> bool {
 	return true
 }
 
+// press_taken says a press went to something drawn or reaching over the
+// content: a scroll bar, a popover it closed, a divider, the window's own
+// edge or title bar. A canvas under it hears neither the press nor its
+// release (pointer_sample), and a tracking node is not held by it. Always
+// true, for the press handler to return.
+@(private)
+press_taken :: proc(ui: ^Ui($Msg), button: Mouse_Button) -> bool {
+	ui.pointer.taken += {button}
+	return true
+}
+
 // pointer_button handles press/release. A release over the node the press
 // started on activates it (click → message). Returns true when something
 // visible changed or a message was queued.
 pointer_button :: proc(ui: ^Ui($Msg), button: Mouse_Button, pressed: bool, pos: [2]f32) -> (changed: bool) {
 	if pressed { ui.pointer.buttons += {button} } else { ui.pointer.buttons -= {button} }
+	if pressed do ui.pointer.taken -= {button}
 	changed = pointer_move(ui, pos)
-	track_button(ui, button, pressed, pos) // a press over a tracking node holds it until the release
+	if !pressed do track_button(ui, button, false, pos)
+	defer if pressed && button not_in ui.pointer.taken do track_button(ui, button, true, pos) // a press over a tracking node holds it until the release
 	t := &ui.tree
 	if pressed do tooltip_hide(ui)
 	if pressed {
@@ -238,9 +252,9 @@ pointer_button :: proc(ui: ^Ui($Msg), button: Mouse_Button, pressed: bool, pos: 
 		ui.entered_keyboard = false
 		ui.pointer_took_focus = true
 	}
-	if pressed && dismiss_outside(ui, pos) do return true // a press outside an open popover/dialog closes it and is swallowed
+	if pressed && dismiss_outside(ui, pos) do return press_taken(ui, button) // a press outside an open popover/dialog closes it and is swallowed
 	if button == .Right {
-		if pressed && chrome_press(ui, pos, .Right) do return true // a title bar: the desktop's own window menu
+		if pressed && chrome_press(ui, pos, .Right) do return press_taken(ui, button) // a title bar: the desktop's own window menu
 		if pressed do return context_press(ui, pos) // item or background context request
 		return
 	}
@@ -260,7 +274,7 @@ pointer_button :: proc(ui: ^Ui($Msg), button: Mouse_Button, pressed: bool, pos: 
 		for cur := hit_test(t, pos); cur != NODE_NONE; cur = node_get(t, cur).parent {
 			if fl := node_get(t, cur).flags; (.Scroll_V in fl || .Scroll_H in fl) && scrollbar_press(t, cur, pos) {
 				ui.pointer.scroll_drag = cur
-				return true
+				return press_taken(ui, button)
 			}
 		}
 		took := text_area_pointer_button(ui, pressed, pos) || md_view_pointer_button(ui, pressed, pos) ||
@@ -280,15 +294,15 @@ pointer_button :: proc(ui: ^Ui($Msg), button: Mouse_Button, pressed: bool, pos: 
 		// A press decides focus by itself: to what it hit, to a focusable
 		// ancestor, or to nothing. A pending keyboard landing was already
 		// cancelled at the top of this proc.
-		if split_press(ui, hit_test(t, pos), pos) do return true // a split divider takes the press
-		if table_resize_press(ui, pos) do return true // a header divider takes the press
+		if split_press(ui, hit_test(t, pos), pos) do return press_taken(ui, button) // a split divider takes the press
+		if table_resize_press(ui, pos) do return press_taken(ui, button) // a header divider takes the press
 		table_header_press(ui, pos) // a header cell may turn into a column drag; the click still fires if it does not
 		if grid_press(ui, pos) do return true // empty space in a table or icon view starts a rubber band
 		// A window that draws its own frame, before the hover target: its
 		// borders and its title bar are plain rows, which the hover never
 		// tracks, so asking by target would never find them.
-		if chrome_resize_press(ui, pos) do return true
-		if chrome_press(ui, pos, .Left) do return true // drag to move, double click to maximise
+		if chrome_resize_press(ui, pos) do return press_taken(ui, button)
+		if chrome_press(ui, pos, .Left) do return press_taken(ui, button) // drag to move, double click to maximise
 		pointer_area_press(ui, pos) // a picture's double-click, and its cursor held through a drag; the press goes on
 		target := ui.pointer.hover
 		if target == NODE_NONE {

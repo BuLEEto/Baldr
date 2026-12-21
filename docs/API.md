@@ -10516,7 +10516,7 @@ Pointer_Samples is a frame's samples over a node, oldest first, and the node's s
 pointer_samples :: proc(ui: ^Ui($Msg), n: Node, on_samples: Handler(Msg, Pointer_Samples), hover := false)
 ```
 
-pointer_samples makes node `n` (a canvas) hear every pointer or pen sample through `on_samples`: all of them while a press that began on it is held, wherever they go, through to the release; and with `hover`, while the pointer or pen is over it with nothing held too (a brush outline following the pen). They come in one message a frame. A pen's tip also presses and drags as the left button everywhere else, so the rest of the window works with it; `pointer_track` still gives the one position a frame for what needs no more. nil stops it.
+pointer_samples makes node `n` (a canvas) hear every pointer or pen sample through `on_samples`: all of them while a press that began on it is held, wherever they go, through to the release; and with `hover`, while the pointer or pen is over it with nothing held too (a brush outline following the pen). A press that something over it takes (a scroll bar, a popover it closes, a divider) is not one of them. They come in one message a frame. A pen's tip also presses and drags as the left button everywhere else, so the rest of the window works with it; `pointer_track` still gives the one position a frame for what needs no more. nil stops it.
 
 ### `pointer_sample`
 
