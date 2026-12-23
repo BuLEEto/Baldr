@@ -5857,7 +5857,7 @@ image_contain_rect is the largest rect of the picture's aspect that fits centred
 
 ## widget_icon.odin
 
-icon draws one of the vendored Lucide icons (icons_data.odin) at `size` logical px in `color` (the text colour by default). Decorative by default (no accessibility node); give it a `label` to make it an Image with a name. Buttons, menu items and table cells take an `icon` argument and place it themselves.
+icon draws an icon, Lucide's or the app's own (icon_add), at `size` logical px in `color` (the text colour by default). Decorative by default (no accessibility node); give it a `label` to make it an Image with a name. Buttons, menu items and table cells take an `icon` argument and place it themselves.
 
 ### `icon`
 
@@ -5984,7 +5984,7 @@ draw_bezier strokes the cubic Bézier from `a` to `b` pulled towards `c1` and `c
 draw_icon :: proc(p: ^Painter, icon: Icon, pos: [2]f32, size: f32, color: Color)
 ```
 
-draw_icon draws a Lucide icon `size` px square with its top-left at `pos`.
+draw_icon draws an icon, Lucide's or the app's own, `size` px square with its top-left at `pos`.
 
 ### `draw_text`
 
@@ -7065,7 +7065,7 @@ Tray_Desc :: struct($Msg: typeid) {
 }
 ```
 
-Tray_Desc is a tray item to show. `tag` names it, and a second descriptor with the same tag **updates** it in place rather than adding another.  `icon` is the toolkit's own (a Lucide icon, rasterised for the desktop and redrawn when the desktop's theme changes); `icon_name` is a name from the desktop's icon theme instead, which Linux hosts theme themselves and prefer. Give either.
+Tray_Desc is a tray item to show. `tag` names it, and a second descriptor with the same tag **updates** it in place rather than adding another.  `icon` is the toolkit's own (Lucide's or one from icon_add, rasterised for the desktop and redrawn when the desktop's theme changes); `icon_name` is a name from the desktop's icon theme instead, which Linux hosts theme themselves and prefer. Give either.
 
 ## desktop.odin
 
@@ -8976,6 +8976,34 @@ hoverable :: proc(ui: ^Ui($Msg), n: Node, on_hover: Handler(Msg, bool))
 ```
 
 hoverable makes `n` report the pointer resting on it through `on_hover`: true once when the pointer comes over it or anything inside it, false once when the pointer leaves it or the surface, or the node goes away (a toast that pauses while it is looked at, a launcher row made current). Only the pointer moving counts: content moving or rebuilding under a still pointer sends nothing, so keys that walk a list keep working under it. nil stops it.  r := baldr.list_row(ui, app.name, Launch{i}, theme_icon = app.icon, selected = i == s.current, tag = u64(i)) baldr.hoverable(ui, r, proc(e: baldr.Ev(bool)) -> Msg { return Rest{int(e.tag), e.value} })
+
+## icon_own.odin
+
+An app's own icons. Each gets the next number after the last Lucide icon, so every `icon` parameter takes it as it takes a built-in one, and it is drawn the same way: in one colour, from the atlas, at any size.
+
+### `icon_add`
+
+```odin
+icon_add :: proc(name: string, svg: []u8) -> (which: Icon, ok: bool)
+```
+
+icon_add makes `svg`, the bytes of an SVG file, an icon called `name` that any `icon` parameter takes. Like Lucide's icons it is drawn in one colour (the text's, or the colour it is given), so it follows the theme, a disabled control and high contrast: every painted part takes that colour and keeps its own opacity. The name and bytes are copied and kept for the rest of the run.  Adding a name again gives the icon it already has if the drawing is the same, and fails if it is not. A file that does not parse, or draws nothing, fails. The number is this run's only: save the name, and find it again with icon_named.
+
+### `icon_named`
+
+```odin
+icon_named :: proc(name: string) -> (which: Icon, ok: bool)
+```
+
+icon_named finds an icon by name: the app's own first, then Lucide's (by the name lucide.dev gives it, as `folder-open`).
+
+### `icon_name`
+
+```odin
+icon_name :: proc(which: Icon) -> string
+```
+
+icon_name is the name `which` was added or built in under; "" for .None or a number no icon has. Use it rather than ICON_NAMES, which holds only the built-in ones. The string is the toolkit's and lasts the whole run.
 
 ## icon_theme.odin
 

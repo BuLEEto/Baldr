@@ -301,14 +301,32 @@ canvases are drawn as pictures.
 
 | Builder | Notes | A11y |
 |---|---|---|
-| `icon(ui, which: Icon, size, color, label, key)` | one of the vendored Lucide icons (`Icon` enum, `ICON_NAMES`), drawn from its SVG path at any size and cached in the atlas per device size; text colour by default | decorative unless `label` is given (then Image, named) |
+| `icon(ui, which: Icon, size, color, label, key)` | any of Lucide's icons (`Icon` enum, by the names lucide.dev gives: `.Chart_Pie` is `chart-pie`) or the app's own (`icon_add`), drawn from its SVG path at any size and cached in the atlas per device size; text colour by default | decorative unless `label` is given (then Image, named) |
 | `theme_icon(ui, name, size, color, label, fallback, key)` | an icon from the desktop's icon theme by name (a .desktop Icon=, a tray IconName, an absolute path), loaded off the UI thread and drawn when ready (its space is kept, and until a size loads the nearest size of it already loaded draws there scaled — a larger one first — as does its picture from before the icon theme changed, so a dock growing its icons or a Light/Dark switch never blinks one out; only its first appearance draws nothing; a name nothing provides draws `fallback`, a Lucide icon, or with none the theme's application-x-executable, else Lucide's app window); a symbolic or recolourable icon takes `color` (the text colour by default) and follows it, a full-colour one keeps its colours and fades with `color`'s alpha; `theme_icon_dir(ui, n, dir)` adds a tray item's IconThemePath | decorative unless `label` is given (then Image, named) |
 
 `button(…, icon = .Save)` puts an icon before the label; `icon_only = true`
 makes a square icon button whose `label` is still its accessible name.
 `menu_item(…, icon = .Pencil)` and `cell_text(…, icon = .Folder)` do the
-same. Add icons by name to `tools/icon_gen/icons.txt` and run
-`odin run tools/icon_gen -- third_party/lucide/sprite.svg tools/icon_gen/icons.txt baldr/icons_data.odin`.
+same.
+
+Every icon in Lucide's sheet (`third_party/lucide/sprite.svg`) is in the
+`Icon` enum, except the newer drawing of `picture-in-picture`: Baldr's
+`Picture_In_Picture` keeps the drawing Lucide now calls
+`picture-in-picture-2`. After updating the sheet, add its new names to the
+end of `tools/icon_gen/icons.txt`, so the numbers already given out stay, and
+run `odin run tools/icon_gen -- third_party/lucide/sprite.svg tools/icon_gen/icons.txt baldr/icons_data.odin`.
+
+An app's own icon is an SVG file given once, usually in `init`:
+`logo, ok := icon_add("logo", #load("logo.svg"))`. The `Icon` it returns
+goes wherever a Lucide one does: `icon`, `button`, `menu_item`, cells, tiles,
+`draw_icon` and the tray. It is drawn in one colour, as Lucide's are, so it
+follows the theme, a disabled control and high contrast: every painted part
+takes that colour and keeps its own opacity, so a part drawn translucent
+stays lighter, and two solid colours become one. Any viewBox and the SVG that
+`image_load` reads are taken. A file that does not parse or draws nothing
+fails, and so does a name already given another drawing. `icon_named` finds
+an icon by its name (the app's first, then Lucide's) and `icon_name` gives
+it back; an `Icon`'s number is only this run's, so save the name.
 The path engine (`svg_flatten`, `svg_raster`) handles M/L/H/V/C/S/Q/T/A/Z,
 round-capped strokes and non-zero fills, so app-specific icons can use it too.
 

@@ -31,12 +31,15 @@ svg_path_parses_and_flattens :: proc(t: ^testing.T) {
 	}
 	glued := svg_flatten("M1.704.706L2 2", 1) // two numbers share one space-less '.'
 	testing.expect_value(t, glued[0].pts[0], [2]f32{1.704, 0.706})
-	// every vendored icon stays inside its 24-unit box (relative movetos after a joined path would leave it)
+	// every vendored icon stays inside its 24-unit box (relative movetos after a joined path would leave it),
+	// and draws something (a shape the generator could not read leaves it blank)
 	for ic in Icon {
 		if ic == .None do continue
-		for sp in svg_flatten(ICON_PATHS[ic], 1) do for pt in sp.pts {
+		// Lucide's own drawing has a stray line outside its box, which the raster clips.
+		if ic != .Save_Off do for sp in svg_flatten(ICON_PATHS[ic], 1) do for pt in sp.pts {
 			testing.expect(t, pt.x >= -0.01 && pt.x <= 24.01 && pt.y >= -0.01 && pt.y <= 24.01, ICON_NAMES[ic])
 		}
+		testing.expect(t, mask_has_ink(icon_mask(ic, 24)), ICON_NAMES[ic])
 	}
 	filled := svg_flatten("#M0 0H10V10H0Z", 2)
 	testing.expect(t, filled[0].filled && filled[0].pts[2] == {20, 20})

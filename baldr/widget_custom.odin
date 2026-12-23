@@ -225,7 +225,7 @@ draw_bezier :: proc(p: ^Painter, a, c1, c2, b: [2]f32, width: f32, color: Color)
 	draw_polyline(p, pts, width, color)
 }
 
-// draw_icon draws a Lucide icon `size` px square with its top-left at `pos`.
+// draw_icon draws an icon, Lucide's or the app's own, `size` px square with its top-left at `pos`.
 draw_icon :: proc(p: ^Painter, icon: Icon, pos: [2]f32, size: f32, color: Color) {
 	append(&p.layer.cmds, Draw_Icon{pos = pos, icon = icon, size = size, color = painter_ink(p, color)})
 }

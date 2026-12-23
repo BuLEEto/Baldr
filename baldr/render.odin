@@ -782,12 +782,11 @@ icon_slot :: proc(te: ^Text_Engine, which: Icon, px: int) -> (slot: runa.Atlas_S
 	key := Icon_Key{icon = which, px = u16(px)}
 	if e, hit := te.icons[key]; hit do return e.slot, e.ok
 	t0 := time.tick_now()
-	scale := f32(px) / 24
-	paths := svg_flatten(ICON_PATHS[which], scale, context.temp_allocator)
-	bitmap := svg_raster(paths, px, px, 2 * scale, context.temp_allocator)
-	s, err := runa.atlas_pack_alpha(&te.atlas, bitmap, u16(px), u16(px), {0, 0})
-	ok = err == .None
-	if ok do slot = s
+	if bitmap := icon_mask(which, px); bitmap != nil {
+		s, err := runa.atlas_pack_alpha(&te.atlas, bitmap, u16(px), u16(px), {0, 0})
+		ok = err == .None
+		if ok do slot = s
+	}
 	te.icons[key] = Glyph_Entry{slot = slot, ok = ok}
 	te.icons_made += 1
 	te.icon_ms += time.duration_milliseconds(time.tick_since(t0))

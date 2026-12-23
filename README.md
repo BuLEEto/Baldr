@@ -178,14 +178,15 @@ needs nothing installed to lay out text.
 | **Theming** | follows the desktop by default: light/dark, accent, contrast, fonts and text size, a KDE colour scheme, a Windows contrast theme in the person's own colours. Global tokens (colour roles, type scale with a family per step, radii, spacing, motion, elevation, glass), a style per widget kind (`th.button`, `th.field`, `th.list_row`, … 25 of them, every field optional), compact or spacious density, a smallest target size, and a subtree with a theme of its own |
 | **Graphics** | a GPU canvas an app draws into (RGBA8/16/32F, colour spaces, blend modes, filters, brushes, variable-width strokes), its own shaders, blur chains, device-loss recovery; video frames from the app's own decoder, written to a canvas or imported as a GPU buffer (dmabuf, Linux) |
 | **Pictures** | PNG, JPEG, GIF, WebP, BMP, ICO, QOI, TGA, netpbm and SVG decoded in Odin (and XPM, for the icons older programs install); animated GIF and WebP play by themselves; a phone's photo is turned upright by its EXIF orientation; PNG written. A header's claimed size is checked before anything is allocated, so a hostile file is refused rather than obeyed. AVIF, HEIC, JPEG XL and TIFF are not decoded: an app decodes them and hands over the pixels |
+| **Icons** | the [Lucide](https://lucide.dev) set, 1,821 icons by the names lucide.dev gives them, stored as drawing instructions (0.45 MB for all of them) and drawn sharp at any size; an app's own SVG, added once, goes anywhere a Lucide one does; and the desktop's icon theme by name |
 | **Desktop integration** | notifications, tray / status items, file dialogs (the desktop portal on Linux, the system's own on Windows and macOS), clipboard and primary selection, drag and drop between apps, open-URL and reveal-in-file-manager, the OS keychain, single-instance relaunch, keep-awake |
 | **Shell surfaces** (Wayland) | layer surfaces for bars and docks and launchers, applet embedding, session lock, toplevel and workspace management, backdrop blur |
 | **Audio** | playback and capture of PCM on PulseAudio, WASAPI and CoreAudio. No codecs: an app decodes Opus, MP3 or FLAC with its own library and hands over the samples |
 | **Untrusted input** | pictures, pastes, drops, links, notifications and other programs' messages are bounded and checked — see [the guide](docs/guide.md#untrusted-input) for what is promised |
 | **Async** | commands from `update` (jobs on threads, delays, file IO, clipboard), subscriptions (timers, file watches) |
-| **Testing** | layout, reconcile, paint and accessibility all run headless — 1,682 tests across 9 packages, no GPU or window needed |
+| **Testing** | layout, reconcile, paint and accessibility all run headless — 1,727 tests across 9 packages, no GPU or window needed |
 | **Speed** | measured on a Ryzen 9 7900 with a Radeon RX 7600, optimised build, CPU and GPU together: the gallery's first frame 55 ms after launch; a click that changes one control 0.3 ms; a switch to another page 1.4 ms; a typed key 0.4 ms; a spinner animating 0.2 ms a frame; and an idle window draws nothing at all |
-| **Footprint** | a hello world is 14 MB built optimised (13.7 MB with `-o:size`): 3.5 MB of it is the embedded fonts and most of the rest Unicode, emoji and icon tables, so text and icons work on a machine with nothing installed. An idle window uses no CPU: nothing is drawn until something changes |
+| **Footprint** | a hello world is 16.3 MB built optimised (15.2 MB with `-o:size`): 3.5 MB of it is the embedded fonts and most of the rest Unicode, emoji and icon tables, so text and icons work on a machine with nothing installed. An idle window uses no CPU: nothing is drawn until something changes |
 
 ## Platform support
 
@@ -524,7 +525,7 @@ Baldr stands on other people's work, and it would not exist without it:
   build](https://github.com/mozilla/twemoji-colr)**, for emoji that look the
   same on every platform.
 - **[Lucide](https://lucide.dev)** and **[Feather](https://feathericons.com)**
-  before it, for the icons.
+  before it, for the icons, 1,821 of which come with every Baldr app.
 - **[Unicode](https://www.unicode.org)**, whose data and algorithms decide
   where a line may break, which way text runs and what an emoji is.
 - **The Wayland protocol authors**: freedesktop.org, wlroots and the

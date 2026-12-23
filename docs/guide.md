@@ -621,9 +621,10 @@ where the compositor reports how bright the desktop is behind a blurred
 surface, the tint and text colours follow so text keeps 4.5:1. Reduce
 transparency and high contrast make it solid and opaque.
 
-Icons: `icon` takes a Lucide icon compiled in; `theme_icon` takes a name from
-the desktop's own icon theme, loads it off the UI thread, and never blinks
-one out while a size loads or the theme changes.
+Icons: `icon` takes any of Lucide's icons, compiled in, or one of the app's
+own SVGs added with `icon_add`; `theme_icon` takes a name from the desktop's
+own icon theme, loads it off the UI thread, and never blinks one out while a
+size loads or the theme changes.
 
 ## Accessibility
 

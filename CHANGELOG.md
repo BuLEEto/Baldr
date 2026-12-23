@@ -57,12 +57,13 @@ version may break the API; every break is listed here.
   `examples/40_page_editor` is one.
 - `pressed` on `clickable`: a control the app draws itself can say it is on or
   off, as a `button` can.
-- Icons for alignment (`Text_Align_Start`, `_Center`, `_End`, `_Justify`),
-  indents (`List_Indent_Increase`, `_Decrease`), `Superscript` and `Subscript`,
-  comments (`Message_Square`, `_Plus`, `_Text`), tracked changes
-  (`Check_Check`, `File_Diff`), drawing (`Shapes`, `Type`, `Bring_To_Front`,
-  `Send_To_Back`), charts (`Chart_Column`, `_Line`, `_Pie`) and
-  `Table_Of_Contents`.
+- Lucide's icon set: 1,821 icons by the names lucide.dev gives them
+  (`chart-pie` is `.Chart_Pie`), where 0.1.0 had 188. The ones there already
+  keep their numbers and drawings. `icon_named` finds one by name and
+  `icon_name` gives the name back.
+- `icon_add`: an app's own SVG as an icon, taken wherever a Lucide one is
+  (`icon`, buttons, menus, cells, tiles, `draw_icon`, the tray) and drawn in
+  one colour the same way, so it follows the theme.
 - `html` on `paste`: `Pasted.html` is what was copied as formatted text, from a
   word processor, a browser or `copy_html`, as UTF-8 and without the heading
   Windows programs put before it.

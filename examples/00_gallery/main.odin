@@ -33,6 +33,8 @@ State :: struct {
 	remember, notify: bool,
 	volume, size: f32,
 	search, secret, filter: baldr.Text,
+	icon_find: baldr.Text, // Controls page: part of an icon's name
+	rune:      baldr.Icon, // the gallery's own icon, from RUNE_SVG
 	notes:  baldr.Document, // multiline, edited in place by the text area
 	source: baldr.Document, // Editor page: the code editor's document
 	rich:   baldr.Document, // Rich text page: blocks and runs
@@ -185,7 +187,8 @@ PHOTO_PNG  := #load("../../assets/sample/photo.png")
 init :: proc() -> State {
 	avatar, _ := baldr.image_load(AVATAR_PNG)
 	photo, _ := baldr.image_load(PHOTO_PNG)
-	return {page = START_PAGE, avatar = avatar, photo = photo, grid = START_GRID, theme = START_THEME, applied = -1, order = {0, 1, 2, 3, 4, 5}, volume = 0.4, size = 15, fruit = 2, sel = baldr.selection_make(multi = true), sort = {column = -1},
+	rune, _ := baldr.icon_add("gallery-rune", transmute([]u8)string(RUNE_SVG))
+	return {page = START_PAGE, avatar = avatar, photo = photo, rune = rune, grid = START_GRID, theme = START_THEME, applied = -1, order = {0, 1, 2, 3, 4, 5}, volume = 0.4, size = 15, fruit = 2, sel = baldr.selection_make(multi = true), sort = {column = -1},
 		sidebar_w = 240, expanded = project_open(), tree_sel = START_PICK, proj = project_tree(), editing = {-1, -1}, tree_editing = -1,
 		density = 1, filters = {true, false, true, false}, tags = starting_tags(), count = 3, date = baldr.today(), accent = baldr.BALDR_BLUE, alarm = {hour = 7, minute = 30},
 		name = baldr.text_make("Ada Lovelace"), plan = 1, marks = {true, false, false},
@@ -729,14 +732,30 @@ page_controls :: proc(s: ^State, ui: ^baldr.Ui(Msg)) {
 	baldr.card(ui, gap = .md); {
 		defer baldr.end(ui)
 		baldr.text(ui, "Icons", role = .Title)
-		baldr.text(ui, fmt.tprintf("%d Lucide icons vendored, drawn from their SVG paths at any size; hover for the name.", len(baldr.Icon) - 1), muted = true)
+		baldr.text(ui, fmt.tprintf("%d Lucide icons, drawn from their SVG paths at any size. Type part of a name to find one; hover for its name.", len(baldr.Icon) - 1), muted = true)
+		baldr.search_field(ui, &s.icon_find, placeholder = "Find an icon", label = "Find an icon", on_change = Msg(Noop{}), width = 260)
+		// Lucide's names join words with hyphens: "chart pie" finds chart-pie.
+		find, _ := strings.replace_all(strings.to_lower(string(s.icon_find.buf[:]), context.temp_allocator), " ", "-", context.temp_allocator)
+		SHOWN :: 240
+		found := 0
 		baldr.wrap(ui, gap = .sm); {
 			defer baldr.end(ui)
 			for ic in baldr.Icon {
-				if ic == .None do continue
+				if ic == .None || !strings.contains(baldr.ICON_NAMES[ic], find) do continue
+				found += 1
+				if found > SHOWN do continue
 				n := baldr.icon(ui, ic, size = 20, key = u64(ic) + 1)
 				baldr.tooltip(ui, n, baldr.ICON_NAMES[ic])
 			}
+		}
+		if found == 0 do baldr.text(ui, "No icon's name has that in it.", role = .Caption, muted = true)
+		if found > SHOWN do baldr.text(ui, fmt.tprintf("And %d more: type more of the name.", found - SHOWN), role = .Caption, muted = true)
+		baldr.text(ui, "An app's own SVG, added with icon_add, goes wherever an icon does, in one colour like these:", muted = true)
+		baldr.row(ui, gap = .md, align = .Center); {
+			defer baldr.end(ui)
+			baldr.icon(ui, s.rune, size = 32, label = "The gallery's own icon")
+			baldr.button(ui, "Rune", Msg(Noop{}), icon = s.rune, variant = .Outline)
+			baldr.button(ui, "Rune", Msg(Noop{}), icon = s.rune, icon_only = true, variant = .Ghost)
 		}
 	}
 	baldr.card(ui, gap = .md); {
@@ -1336,6 +1355,13 @@ main :: proc() {
 	if err != .None do fmt.eprintln("exit:", err)
 }
 
+
+// RUNE_SVG is the gallery's own icon: in two colours and on a 32-unit box,
+// to show that an app's drawing comes out in the one colour icons take.
+RUNE_SVG :: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+<circle cx="16" cy="16" r="14" fill="#3b82f6" opacity="0.3"/>
+<path d="M12 6v20M12 9l8 5-8 5M20 6v20" fill="none" stroke="#ef4444" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>`
 
 // gallery_icon draws the window's icon: a rounded square in two blues.
 // Windows and X11 show it; Wayland takes the icon from the .desktop file.

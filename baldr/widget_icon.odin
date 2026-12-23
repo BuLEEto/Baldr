@@ -1,6 +1,6 @@
 package baldr
 
-// icon draws one of the vendored Lucide icons (icons_data.odin) at `size`
+// icon draws an icon, Lucide's or the app's own (icon_add), at `size`
 // logical px in `color` (the text colour by default). Decorative by
 // default (no accessibility node); give it a `label` to make it an Image
 // with a name. Buttons, menu items and table cells take an `icon` argument

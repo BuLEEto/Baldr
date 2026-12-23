@@ -307,7 +307,7 @@ Place_Drop :: struct {
 icon_item :: proc(ui: ^Ui($Msg), index: int, which: Icon, label: string, picture: ^Image = nil,
 	on_submit: Handler(Msg, string) = nil, on_cancel: Maybe(Msg) = nil, subtitle: string = "",
 	action: Maybe(Msg) = nil, action_icon: Icon = .Play, action_label: string = "", loc := #caller_location) -> Node {
-	act := Tile_Action(Msg){on_click = action, icon = action_icon, label = action_label if action_label != "" else ICON_NAMES[action_icon]}
+	act := Tile_Action(Msg){on_click = action, icon = action_icon, label = action_label if action_label != "" else icon_name(action_icon)}
 	t := &ui.tree
 	// find the view: the open scope is a row (of it) or its list
 	top := ui.scopes[len(ui.scopes) - 1].node

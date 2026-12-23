@@ -61,10 +61,10 @@ Tray_Item :: struct($Msg: typeid) {
 // Tray_Desc is a tray item to show. `tag` names it, and a second descriptor
 // with the same tag **updates** it in place rather than adding another.
 //
-// `icon` is the toolkit's own (a Lucide icon, rasterised for the desktop
-// and redrawn when the desktop's theme changes); `icon_name` is a name from
-// the desktop's icon theme instead, which Linux hosts theme themselves and
-// prefer. Give either.
+// `icon` is the toolkit's own (Lucide's or one from icon_add, rasterised
+// for the desktop and redrawn when the desktop's theme changes); `icon_name`
+// is a name from the desktop's icon theme instead, which Linux hosts theme
+// themselves and prefer. Give either.
 Tray_Desc :: struct($Msg: typeid) {
 	tag:       u64,
 	title:     string, // what the desktop calls it in its own lists
@@ -234,7 +234,7 @@ tray_items :: proc(src: []Tray_Item($Msg), fg: Color, msgs: ^[dynamic]Maybe(Msg)
 	return out
 }
 
-// tray_pixmaps rasterises a Lucide icon for a desktop to pick from.
+// tray_pixmaps rasterises an icon for a desktop to pick from.
 //
 // The coverage mask is the picture: `svg_raster`'s 8-bit coverage is what
 // macOS wants from a template image, and what the other two want once it
@@ -247,9 +247,7 @@ tray_pixmaps :: proc(which: Icon, fg: Color, allocator := context.allocator) -> 
 	g := u32(clamp(fg.g, 0, 1) * 255 + 0.5)
 	b := u32(clamp(fg.b, 0, 1) * 255 + 0.5)
 	for px, i in TRAY_ICON_SIZES {
-		scale := f32(px) / 24
-		paths := svg_flatten(ICON_PATHS[which], scale, context.temp_allocator)
-		mask := svg_raster(paths, px, px, 2 * scale, context.temp_allocator)
+		mask := icon_mask(which, px)
 		argb := make([]u32, px * px, allocator)
 		for cov, j in mask {
 			// Premultiplied, which is what every one of the three takes.

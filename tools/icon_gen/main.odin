@@ -78,7 +78,13 @@ main :: proc() {
 			missing += 1
 			continue
 		}
-		fmt.sbprintfln(&b, "\t.%s = %q,", ada_case(n), symbol_path(doc, id))
+		path, unknown := symbol_path(doc, id)
+		if path == "" || unknown != "" {
+			fmt.eprintfln("icon_gen: %s: cannot read <%s>", ids[i], unknown if unknown != "" else "symbol")
+			missing += 1
+			continue
+		}
+		fmt.sbprintfln(&b, "\t.%s = %q,", ada_case(n), path)
 	}
 	fmt.sbprintln(&b, "}")
 	if missing > 0 do os.exit(1)
@@ -121,7 +127,7 @@ num :: proc(el: ^xml.Element, key: string, def: f64 = 0) -> f64 {
 
 // symbol_path joins a symbol's shapes into one path string. Shapes with
 // fill="currentColor" are prefixed with '#'.
-symbol_path :: proc(doc: ^xml.Document, id: xml.Element_ID) -> string {
+symbol_path :: proc(doc: ^xml.Document, id: xml.Element_ID) -> (path: string, unknown: string) {
 	b := strings.builder_make()
 	sym := &doc.elements[id]
 	for v in sym.value {
@@ -144,7 +150,7 @@ symbol_path :: proc(doc: ^xml.Document, id: xml.Element_ID) -> string {
 			fmt.sbprintf(&b, "M%g %gA%g %g 0 1 0 %g %gA%g %g 0 1 0 %g %gZ", cx - rx, cy, rx, ry, cx + rx, cy, rx, ry, cx - rx, cy)
 		case "rect":
 			x, y, w, h := num(el, "x"), num(el, "y"), num(el, "width"), num(el, "height")
-			rx := num(el, "rx")
+			rx := num(el, "rx", num(el, "ry"))
 			ry := num(el, "ry", rx)
 			if rx <= 0 && ry <= 0 {
 				fmt.sbprintf(&b, "M%g %gH%gV%gH%gZ", x, y, x + w, y + h, x)
@@ -156,14 +162,15 @@ symbol_path :: proc(doc: ^xml.Document, id: xml.Element_ID) -> string {
 			fmt.sbprintf(&b, "M%g %gL%g %g", num(el, "x1"), num(el, "y1"), num(el, "x2"), num(el, "y2"))
 		case "polyline", "polygon":
 			pts, _ := attr(el, "points")
-			fields := strings.fields(strings.trim_space(pts))
-			for f, i in fields {
-				xy := strings.split(f, ",")
-				if len(xy) != 2 do continue
-				fmt.sbprintf(&b, "%s%s %s", "M" if i == 0 else "L", xy[0], xy[1])
+			spaced, _ := strings.replace_all(pts, ",", " ")
+			xy := strings.fields(spaced)
+			for i := 0; i + 1 < len(xy); i += 2 {
+				fmt.sbprintf(&b, "%s%s %s", "M" if i == 0 else "L", xy[i], xy[i + 1])
 			}
 			if el.ident == "polygon" do strings.write_string(&b, "Z")
+		case:
+			unknown = el.ident
 		}
 	}
-	return strings.to_string(b)
+	return strings.to_string(b), unknown
 }
