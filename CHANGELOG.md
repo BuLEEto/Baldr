@@ -78,7 +78,7 @@ version may break the API; every break is listed here.
 - A symbol Unicode shows as an emoji by default, such as ⚡ or ⬜, is drawn in
   colour where the text's own face has it too. U+FE0E after it asks for the
   plain one.
-- Baldr needs Odin dev-2026-12. CMYK JPEGs still show their colours: Baldr
+- Baldr needs Odin dev-2026-12a. CMYK JPEGs still show their colours: Baldr
   turns them into RGB, since the decoder now hands them back as stored.
 - In a table whose rows drag, a row is dragged by its name (a cell's text or
   icon), and a drag from the rest of the row draws a rubber band, as it does

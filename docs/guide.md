@@ -28,7 +28,7 @@ of every public declaration, [`API.md`](API.md).
 
 ## Install
 
-You need Odin `dev-2026-12`, the latest release. On Linux and Windows you also need a
+You need Odin `dev-2026-12a`, the latest release. On Linux and Windows you also need a
 Vulkan driver; on macOS, Baldr draws with Metal and needs only the Xcode
 Command Line Tools that Odin links with. The README's
 [Getting started](../README.md#getting-started) has the table for each

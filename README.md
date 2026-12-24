@@ -246,7 +246,7 @@ contrast.
 
 ## Getting started
 
-**You need Odin `dev-2026-12`**
+**You need Odin `dev-2026-12a`**
 ([installing Odin](https://odin-lang.org/docs/install/)): Baldr follows the
 latest Odin release. Plus what your platform needs to link and draw:
 

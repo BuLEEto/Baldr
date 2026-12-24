@@ -383,7 +383,7 @@ picture_decode :: proc(mime: string, data: []u8, allocator: runtime.Allocator, m
 	case "image/tga", "image/x-tga", "image/x-targa":
 		src, err = tga.load_from_bytes(data, {.alpha_add_if_missing}, context.temp_allocator)
 	case "image/x-portable-anymap", "image/x-portable-pixmap", "image/x-portable-graymap", "image/x-portable-bitmap":
-		src, err = netpbm.load_from_bytes(data, context.temp_allocator)
+		src, err = netpbm.load_from_bytes(data, allocator = context.temp_allocator)
 	case "image/jpeg", "image/jpg", "image/pjpeg":
 		src, err = jpeg.load_from_bytes(data, {.alpha_add_if_missing}, context.temp_allocator)
 		if src != nil { // the decoder hands CMYK back as stored (image_cmyk.odin)
