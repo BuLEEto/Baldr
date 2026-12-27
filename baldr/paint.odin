@@ -1,6 +1,7 @@
 package baldr
 
 import "core:math"
+import "baldr:gpu"
 
 // Paint: each Layer node owns a cached draw list. A frame re-emits only the
 // layers that contain a paint-dirty node; clean layers resubmit their cache.
@@ -16,6 +17,14 @@ Style :: struct {
 	border_w: f32,
 	border:   Color,
 	opacity:  f32,
+	// The node and everything in it fade as one picture, drawn on its own and
+	// laid on at its opacity, so a label over a photograph never shows the
+	// photograph through itself half way. Its `opacity`, its own enter and
+	// exit fades, a reveal's and the fades of what it sits in all fade it
+	// whole, its backing too (`whole` has no say). It costs a picture the
+	// window's size while it is between shown and gone, and four nest at
+	// most; one deeper fades piece by piece.
+	fade_as_one: bool,
 	shadow:   Shadow_Style,
 	material: Material, // frosted glass; zero = none
 	glow:     Glow,     // a halo behind this node's own text or icon, whatever is behind it (icon_view's `label_over`); zero = none
@@ -144,6 +153,8 @@ Draw_Cmd :: union {
 	Draw_Layer,
 	Draw_Cells,
 	Draw_Typeset,
+	Draw_Group_Push,
+	Draw_Group_Pop,
 }
 Draw_Rect      :: struct { rect: Rect, color: Color, color2: Color, radius, border_w: f32, border: Color, horizontal: bool, square: Corners } // color2 set (even transparent): gradient to the bottom (or right when horizontal)
 Draw_Shadow    :: struct { rect: Rect, radius, blur: f32, color: Color, square: Corners, hole: Rect } // `hole`: left clear, the see-through card over it (zero: none)
@@ -160,6 +171,8 @@ Draw_Clip_Push :: struct { rect: Rect }
 Draw_Clip_Pop  :: struct {}
 Draw_Glow_Push :: struct { glow: Glow } // the text and icons that follow, until the matching pop, get this glow behind them (zero: none); text on Clear glass
 Draw_Glow_Pop  :: struct {}
+Draw_Group_Push :: struct { rect: Rect, opacity: f32 } // what follows, until the matching pop, is drawn as one picture and laid on at `opacity`: a node with `fade_as_one`; `rect` is all it draws
+Draw_Group_Pop  :: struct {}
 Draw_Layer     :: struct { node: Node, opacity: f32, shift: [2]f32, at_rest: bool } // nested layer in z-order; draw_list inlines it at the opacity, and moved by the shift, of what it sits in (its own Fade_Scale is read at flatten time, see layer_grow); `at_rest`: a copy drawn elsewhere, without the glide or slide the layer is part-way through
 
 Layer :: struct {
@@ -289,11 +302,13 @@ emit_node :: proc(t: ^Tree, n: Node, l: ^Layer, is_layer_root: bool, clip: Rect,
 		// flatten time instead, after every layer has painted.
 		if rect_intersects(b, clip) { // a scroll in a fading dialog fades with it, on a sliding page slides with it
 			append(&l.cmds, Draw_Layer{node = n, opacity = op, shift = shift})
+			group_grow(t, rect_clip(b, clip))
 		}
 		return
 	}
 	// Transition progress: 0 = fully out, 1 = at rest.
 	op := opacity * (d.style.opacity if d.style.opacity > 0 else 1)
+	own := d.style.opacity if d.style.opacity > 0 else 1 // its own fade, apart from what it sits in: what fade_as_one lays it on at
 	if n == t.drag_source && !is_layer_root do op *= DRAG_SOURCE_OPACITY // the dragged item: a faded copy where it will land (as a layer, its parent fades it instead)
 	sh := shift
 	if d.move_from != {} do sh += d.move_from * anim_value(t, n, .Move)
@@ -305,6 +320,7 @@ emit_node :: proc(t: ^Tree, n: Node, l: ^Layer, is_layer_root: bool, clip: Rect,
 			if k <= 0.002 do op = 0 // slid all the way out
 		} else {
 			op *= k
+			own *= k
 		}
 		if !tr.whole do backing_op = op
 		sh += transition_shift(d, k)
@@ -312,6 +328,7 @@ emit_node :: proc(t: ^Tree, n: Node, l: ^Layer, is_layer_root: bool, clip: Rect,
 	if r, reveals := t.reveals[n]; reveals { // shown while what it belongs to is hovered or focused (reveal.odin)
 		k := anim_target(t, n, .Opacity, 1 if reveal_shown(t, n, r) else 0, t.theme.motion.fast)
 		op *= k
+		own *= k
 		backing_op *= k
 	}
 	if op <= 0.002 {
@@ -376,11 +393,23 @@ emit_node :: proc(t: ^Tree, n: Node, l: ^Layer, is_layer_root: bool, clip: Rect,
 	paint_left_behind(t, n, rect_clip(bounds, clip), clip)
 	t.stats.paint_nodes += 1
 	l.bounds = rect_union(l.bounds, rect_clip(bounds, clip))
+	group_grow(t, rect_clip(bounds, clip))
 	// Everything below draws at `abs` moved by the slide and with alpha × op.
 	saved_abs := d.abs
 	d.abs.x += sh.x
 	d.abs.y += sh.y
 	defer d.abs = saved_abs
+	// Faded as one: what it holds draws as at rest, and the group lays the
+	// whole on at its fade and the fade of what it sits in, once. Its rect is
+	// all its subtree draws, known once that has painted.
+	group_at := -1
+	if whole := opacity * own; d.style.fade_as_one && whole < 0.998 && op > 0.002 {
+		op /= whole // whole ≥ op > 0: what is left is a drag's own dimming
+		backing_op = op
+		group_at = len(l.cmds)
+		append(&l.cmds, Draw_Group_Push{opacity = whole})
+		append(&t.group_bounds, rect_clip(bounds, clip))
+	}
 	t.paint_opacity = op
 	own_from := len(l.cmds)
 
@@ -525,6 +554,18 @@ emit_node :: proc(t: ^Tree, n: Node, l: ^Layer, is_layer_root: bool, clip: Rect,
 	if t.debug_bounds do bounds_check(t, d, l.cmds[over_from:], bounds, child_clip)
 	if .Clips in d.flags do append(&l.cmds, Draw_Clip_Pop{})
 	if glow_pushed do append(&l.cmds, Draw_Glow_Pop{})
+	if group_at >= 0 {
+		r := pop(&t.group_bounds)
+		if gp, ok := &l.cmds[group_at].(Draw_Group_Push); ok do gp.rect = {r.x - 1, r.y - 1, r.w + 2, r.h + 2} // the edges' antialiasing
+		append(&l.cmds, Draw_Group_Pop{})
+	}
+}
+
+// group_grow takes what a node painted into every group open around it.
+@(private)
+group_grow :: proc(t: ^Tree, r: Rect) {
+	if r.w <= 0 || r.h <= 0 do return
+	for &g in t.group_bounds do g = rect_union(g, r) if g.w > 0 && g.h > 0 else r
 }
 
 // node_shadow is a node's drop shadow at opacity `op`, leaving `hole` clear.
@@ -744,10 +785,44 @@ layer_self_shift :: proc(t: ^Tree, n: Node) -> (sh: [2]f32) {
 
 @(private)
 flatten_layer :: proc(t: ^Tree, n: Node, out: ^[dynamic]Draw_Cmd, k: f32 = 1, skip_popups := false,
-	shift: [2]f32 = {}, scale: f32 = 1, off: [2]f32 = {}) {
+	shift: [2]f32 = {}, scale: f32 = 1, off: [2]f32 = {}, groups: int = 0) {
 	l, ok := t.layers[n]
 	if !ok do return
+	// A group's contents draw as at rest and the group is laid on at the fade
+	// around it, so inside one the fade is 1 again. One that would make no
+	// difference, or nest past gpu.MAX_GROUPS, is not drawn as a group: its
+	// contents take its fade piece by piece.
+	Group_Open :: struct { fade: f32, drawn: bool }
+	open := make([dynamic]Group_Open, 0, 4, context.temp_allocator)
+	nest := groups
+	k := k
 	for c in l.cmds {
+		if gp, is_group := c.(Draw_Group_Push); is_group {
+			fade := k * gp.opacity
+			drawn := nest < gpu.MAX_GROUPS && fade < 0.998 && fade > 0.002
+			append(&open, Group_Open{fade = k, drawn = drawn})
+			if drawn {
+				g := Draw_Cmd(Draw_Group_Push{rect = gp.rect, opacity = fade})
+				if shift != {} do g = shifted(g, shift)
+				if scale != 1 do g = scaled(g, scale, off)
+				append(out, g)
+				nest += 1
+				k = 1
+			} else {
+				k = fade
+			}
+			continue
+		}
+		if _, is_pop := c.(Draw_Group_Pop); is_pop {
+			if len(open) == 0 do continue
+			g := pop(&open)
+			k = g.fade
+			if g.drawn {
+				append(out, Draw_Group_Pop{})
+				nest -= 1
+			}
+			continue
+		}
 		if dl, is_layer := c.(Draw_Layer); is_layer {
 			if skip_popups && popup_candidate(t, dl.node) do continue
 			// Its own scale, composed under this one: p × k2 + off2, then
@@ -763,7 +838,7 @@ flatten_layer :: proc(t: ^Tree, n: Node, out: ^[dynamic]Draw_Cmd, k: f32 = 1, sk
 				k2, off2 = 1, {}
 			}
 			flatten_layer(t, dl.node, out, k * dl.opacity, shift = sh,
-				scale = scale * k2, off = {off2.x * scale + off.x, off2.y * scale + off.y})
+				scale = scale * k2, off = {off2.x * scale + off.x, off2.y * scale + off.y}, groups = nest)
 		} else {
 			f := c if k >= 1 else faded(c, k)
 			if shift != {} do f = shifted(f, shift)
@@ -771,6 +846,7 @@ flatten_layer :: proc(t: ^Tree, n: Node, out: ^[dynamic]Draw_Cmd, k: f32 = 1, sk
 			append(out, f)
 		}
 	}
+	for g in open do if g.drawn do append(out, Draw_Group_Pop{}) // a list cut short still closes what it opened
 }
 
 // scaled is `c` grown by `k` and moved by `off`: a nested layer's cached
@@ -806,7 +882,8 @@ scaled :: proc(c: Draw_Cmd, k: f32, off: [2]f32) -> Draw_Cmd {
 	case Draw_Wave:       s := v; s.pos = pt(s.pos, k, off); s.width *= k; return s
 	case Draw_Line:       s := v; s.a = pt(s.a, k, off); s.b = pt(s.b, k, off); s.width *= k; return s
 	case Draw_Cells:      s := v; s.pos = pt(s.pos, k, off); return s
-	case Draw_Clip_Pop, Draw_Glow_Push, Draw_Glow_Pop, Draw_Layer:
+	case Draw_Group_Push: s := v; s.rect = bx(s.rect, k, off); return s
+	case Draw_Clip_Pop, Draw_Glow_Push, Draw_Glow_Pop, Draw_Layer, Draw_Group_Pop:
 	}
 	return c
 }
@@ -862,6 +939,10 @@ faded :: proc(c: Draw_Cmd, k: f32) -> Draw_Cmd {
 		s := v
 		s.fade = 1 - (1 - s.fade) * k
 		return s
+	case Draw_Group_Push:
+		s := v
+		s.opacity *= k
+		return s
 	}
 	return c
 }
@@ -885,7 +966,8 @@ shifted :: proc(c: Draw_Cmd, d: [2]f32) -> Draw_Cmd {
 	case Draw_Wave:       s := v; s.pos += d; return s
 	case Draw_Line:       s := v; s.a += d; s.b += d; return s
 	case Draw_Cells:      s := v; s.pos += d; return s
-	case Draw_Clip_Pop, Draw_Glow_Push, Draw_Glow_Pop, Draw_Layer:
+	case Draw_Group_Push: s := v; s.rect = move(s.rect, d); return s
+	case Draw_Clip_Pop, Draw_Glow_Push, Draw_Glow_Pop, Draw_Layer, Draw_Group_Pop:
 	}
 	return c
 }

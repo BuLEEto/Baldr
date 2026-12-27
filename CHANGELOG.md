@@ -76,6 +76,11 @@ version may break the API; every break is listed here.
 - `stretch` on `Typeset_Run`: its letters set wider or narrower than the face
   draws them, no taller, as a word processor's character scale does (1% to
   600%). Their advances widen with them; tracking does not.
+- `fade_as_one` on `Style`: a node and everything in it fade as one picture,
+  drawn on their own and laid on at its opacity, so a label over a photograph
+  never shows the photograph through itself half way through a fade. It takes
+  the node's opacity, its enter and exit fades and the fades around it, on
+  Vulkan and Metal.
 
 ### Changed
 

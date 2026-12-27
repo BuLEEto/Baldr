@@ -67,6 +67,8 @@ Cmd :: union {
 	Highlight,
 	Clip_Push,
 	Clip_Pop,
+	Group_Begin,
+	Group_End,
 }
 
 // Drawable is the thing a target draws into, as the platform backend handed
@@ -229,6 +231,17 @@ Line :: struct {
 Clip_Push :: struct { rect: [4]f32 }
 Clip_Pop  :: struct {}
 
+// Group_Begin starts a group: what is drawn until its Group_End goes into a
+// picture of its own, cleared, and that picture is laid on at `opacity` at
+// the end, so what lies over something else in it never shows it through.
+// `rect` bounds what the group draws; it also clips it. Groups nest
+// MAX_GROUPS deep; one deeper is drawn straight through, unfaded.
+Group_Begin :: struct { rect: [4]f32, opacity: f32 }
+Group_End   :: struct {}
+
+// MAX_GROUPS is how deep groups nest: a picture each, the target's size.
+MAX_GROUPS :: 4
+
 // Page is an atlas texture handle. 0 = none. 1 is always the built-in 1×1
 // white Alpha8 page (WHITE_PAGE); atlas_create returns 2 and up.
 Page :: distinct u32
@@ -239,6 +252,10 @@ Page :: distinct u32
 // far is blurred into the target.
 WHITE_PAGE :: Page(1)
 BLUR_PAGE  :: Page(0xFFFF_FFFF)
+
+// GROUP_PAGE + level is the picture a group at that depth was drawn into,
+// which the quad laying it on samples.
+GROUP_PAGE :: Page(0xFFFF_FF00)
 
 Page_Format :: enum u8 { Alpha8, RGBA8 }
 

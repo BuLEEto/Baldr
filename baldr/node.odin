@@ -309,6 +309,7 @@ Tree :: struct {
 	theme_areas:  map[Node]Theme,           // parts of the window in a theme of the app's own (theme_area)
 	customs:      map[Node]Custom_State,    // widgets of the app's own: what paints them, and the text they drew (widget_custom.odin)
 	theme_saves:  [dynamic]Theme,           // themes emit_node swapped out, restored as each subtree ends: on the heap, not in a recursive frame
+	group_bounds: [dynamic]Rect,            // what each fade_as_one group emit_node has open has painted so far
 	md_views:     map[Node]Md_View_State,   // read-only markdown views (widget_markdown_view.odin)
 	editor_ctl_of: map[Node]Node,           // an editor's bar field / button / list item → its area (code and rich editors)
 	md_copy_of:    map[Node]Node,           // a reply's "Copy code" button → the view it belongs to (its tag is the run's first block)
@@ -508,6 +509,7 @@ tree_destroy :: proc(t: ^Tree) {
 	delete(t.typesets) // the Typesets are the app's; only the references go
 	delete(t.theme_areas)
 	delete(t.theme_saves)
+	delete(t.group_bounds)
 	for _, &cs in t.customs {
 		for s in cs.strings do delete(s, t.allocator)
 		delete(cs.strings)

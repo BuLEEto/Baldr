@@ -24,6 +24,9 @@
 //           params.x = half width, border.x = 1 for a flat cap (a bar's edge)
 //           instead of a round one (a polyline's joins). One AA fringe, as
 //           the rounded rect has.
+//   kind 9: group        -> a group drawn into a picture of its own (tex,
+//           uv = screen position), premultiplied by the blending that made
+//           it, laid on at color.a.
 // Bits 8-11 of the kind are the corners a rounded shape keeps square (top-left,
 // top-right, bottom-right, bottom-left): radius 0 there. Bit 12 on a picture
 // asks for hard pixels when it is magnified. Bit 13 marks a canvas, whose
@@ -326,6 +329,9 @@ void main() {
         float outer     = coverage(sd_round_rect_c(v_pos - centre, half_size, r, square));
         float lower     = coverage(sd_round_rect_c(v_pos - centre - vec2(0.0, v_params.y), half_size, r, square));
         out_color = vec4(v_color.rgb, v_color.a * outer * (1.0 - lower));
+    } else if (kind == 9u) {
+        vec4 s = texture(tex, v_uv);
+        out_color = vec4(s.a > 0.0 ? s.rgb / s.a : vec3(0.0), s.a * v_color.a);
     } else {
         vec4 t = texture(tex, v_uv);
         out_color = vec4(t.rgb, t.a * v_color.a);

@@ -46,11 +46,13 @@ Blur_Push :: struct {
 
 // blur_pass records: end rendering → blit the target's image into blur[0] →
 // N Kawase passes → bind the result as BLUR_PAGE → restore the target's
-// image and reopen rendering with LOAD. Returns false (with rendering
-// reopened untouched) when the target cannot be read or setup failed; the
-// backdrop quad then falls back to the white page.
+// image and reopen rendering on `on` with LOAD: the target's image, or a
+// group's picture being drawn into, whose glass blurs the target behind it.
+// Returns false (with rendering reopened untouched) when the target cannot
+// be read or setup failed; the backdrop quad then falls back to the white
+// page.
 @(private)
-blur_pass :: proc(r: ^Renderer, ts: ^Target_State, cb: vk.CommandBuffer, img: u32, radius: f32) -> bool {
+blur_pass :: proc(r: ^Renderer, ts: ^Target_State, cb: vk.CommandBuffer, img: u32, radius: f32, on: Drawing_On) -> bool {
 	if !(ts.transparent || ts.can_blit) || !blur_ensure(r, ts) { // a scene is always readable
 		return false
 	}
@@ -120,21 +122,25 @@ blur_pass :: proc(r: ^Renderer, ts: ^Target_State, cb: vk.CommandBuffer, img: u3
 	image_barrier(cb, src_image,
 		.TRANSFER_SRC_OPTIMAL, .COLOR_ATTACHMENT_OPTIMAL,
 		{.TRANSFER}, {.COLOR_ATTACHMENT_OUTPUT}, {.TRANSFER_READ}, {.COLOR_ATTACHMENT_READ, .COLOR_ATTACHMENT_WRITE})
-	attach := vk.RenderingAttachmentInfo{
-		sType       = .RENDERING_ATTACHMENT_INFO,
-		imageView   = render_view(ts, img),
-		imageLayout = .COLOR_ATTACHMENT_OPTIMAL,
-		loadOp      = .LOAD,
-		storeOp     = .STORE,
+	if on.image == src_image {
+		attach := vk.RenderingAttachmentInfo{
+			sType       = .RENDERING_ATTACHMENT_INFO,
+			imageView   = on.view,
+			imageLayout = .COLOR_ATTACHMENT_OPTIMAL,
+			loadOp      = .LOAD,
+			storeOp     = .STORE,
+		}
+		ri := vk.RenderingInfo{
+			sType                = .RENDERING_INFO,
+			renderArea           = on.area,
+			layerCount           = 1,
+			colorAttachmentCount = 1,
+			pColorAttachments    = &attach,
+		}
+		begin_rendering(r, cb, &ri)
+	} else {
+		drawing_begin(r, cb, on, false) // a group's picture, written before the blur
 	}
-	ri := vk.RenderingInfo{
-		sType                = .RENDERING_INFO,
-		renderArea           = {extent = ts.extent},
-		layerCount           = 1,
-		colorAttachmentCount = 1,
-		pColorAttachments    = &attach,
-	}
-	begin_rendering(r, cb, &ri)
 	return true
 }
 

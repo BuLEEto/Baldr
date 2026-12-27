@@ -138,6 +138,8 @@ main :: proc() {
 				case gpu.Line:      kinds["Line"] += 1
 				case gpu.Clip_Push: kinds["Clip_Push"] += 1
 				case gpu.Clip_Pop:  kinds["Clip_Pop"] += 1
+				case gpu.Group_Begin: kinds["Group_Begin"] += 1
+				case gpu.Group_End:   kinds["Group_End"] += 1
 				}
 			}
 			fmt.printfln("frame 60: %d cmds -> %d verts in %d batches; pages=%d",

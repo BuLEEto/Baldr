@@ -91,6 +91,9 @@ render :: proc(r: ^Renderer, t: Target, cmds: []Cmd, clear: [4]f32, damage: [][4
 
 	// ---- geometry
 	build_batches(r, cmds, {ts.extent.width, ts.extent.height})
+	uses_groups := false
+	for b in r.batches { if b.kind == .Group_Begin { uses_groups = true; break } }
+	groups_idle(r, ts, uses_groups) // this slot's fence was waited above
 	if len(r.verts) > 0 {
 		need := len(r.verts) * size_of(Vertex)
 		if frame.vbuf.size < need {
@@ -145,18 +148,54 @@ render :: proc(r: ^Renderer, t: Target, cmds: []Cmd, clear: [4]f32, damage: [][4
 	if r.khr_dynamic_rendering { vk.CmdBeginRenderingKHR(cb, &ri) } else { vk.CmdBeginRendering(cb, &ri) }
 
 	r.cur_blur_set = 0
+	r.cur_group_sets = {}
 	if len(r.verts) > 0 {
 		bind_ui_state(r, ts, frame, cb)
 		bound_set: vk.DescriptorSet
+		// what is being drawn into, and what each open group turned away from
+		on := Drawing_On{image = render_image(ts, img), view = render_view(ts, img), area = {extent = ts.extent}}
+		under: [MAX_GROUPS]Drawing_On
+		depth := 0
 		for &b in r.batches {
-			if b.kind == .Blur {
+			switch b.kind {
+			case .Draw:
+			case .Blur:
 				// Blur what is on screen so far, then resume drawing on top.
-				blur_pass(r, ts, cb, img, b.blur)
+				blur_pass(r, ts, cb, img, b.blur, on)
+				bind_ui_state(r, ts, frame, cb)
+				bound_set = 0
+				continue
+			case .Group_Begin:
+				if depth >= MAX_GROUPS { continue } // the batcher never opens one deeper
+				under[depth] = on
+				depth += 1
+				// One that cannot be made is drawn straight through, unfaded,
+				// and its picture is never laid on (a zero set skips it below).
+				g, ok := group_ensure(r, ts, int(b.level))
+				r.cur_group_sets[b.level] = 0
+				if !ok { continue }
+				r.cur_group_sets[b.level] = g.set
+				end_rendering(r, cb)
+				sampled_image_barrier(cb, g, .COLOR_ATTACHMENT_OPTIMAL)
+				on = Drawing_On{image = g.image, view = g.view, area = {offset = {b.scissor.x, b.scissor.y}, extent = {b.scissor.w, b.scissor.h}}}
+				drawing_begin(r, cb, on, true)
+				bind_ui_state(r, ts, frame, cb)
+				bound_set = 0
+				continue
+			case .Group_End:
+				if depth == 0 { continue }
+				depth -= 1
+				if r.cur_group_sets[b.level] == 0 { continue } // it was drawn straight through
+				end_rendering(r, cb)
+				sampled_image_barrier(cb, &ts.groups[b.level], .SHADER_READ_ONLY_OPTIMAL)
+				on = under[depth]
+				drawing_begin(r, cb, on, false)
 				bind_ui_state(r, ts, frame, cb)
 				bound_set = 0
 				continue
 			}
 			if b.count == 0 { continue }
+			if b.page >= GROUP_PAGE && b.page < GROUP_PAGE + MAX_GROUPS && r.cur_group_sets[int(b.page - GROUP_PAGE)] == 0 { continue }
 			set := page_descriptor(r, b.page)
 			if set != bound_set {
 				vk.CmdBindDescriptorSets(cb, .GRAPHICS, r.pipeline_layout, 0, 1, &set, 0, nil)
@@ -313,6 +352,7 @@ bind_ui_state :: proc(r: ^Renderer, ts: ^Target_State, frame: ^Frame, cb: vk.Com
 @(private)
 page_descriptor :: proc(r: ^Renderer, p: Page) -> vk.DescriptorSet {
 	if p == BLUR_PAGE && r.cur_blur_set != 0 { return r.cur_blur_set }
+	if p >= GROUP_PAGE && p < GROUP_PAGE + MAX_GROUPS { return r.cur_group_sets[int(p - GROUP_PAGE)] }
 	if ps := page_state(r, p); ps != nil { return ps.set }
 	return r.pages[int(WHITE_PAGE) - 1].set
 }

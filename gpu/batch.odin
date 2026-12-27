@@ -23,6 +23,7 @@ KIND_BACKDROP    :: u32(4)
 KIND_GLOW        :: u32(6) // a glyph's coverage, blurred
 KIND_HIGHLIGHT   :: u32(7) // a line along a rounded rect's top edge
 KIND_LINE        :: u32(8) // a capsule between two points: the only primitive that is not axis-aligned
+KIND_GROUP       :: u32(9) // a group's picture (premultiplied, uv = screen position) laid on at color.a
 
 // Vertex is the one vertex format. 6 per Cmd (two triangles), 80 bytes.
 // `kind` selects the fragment path: 0 = SDF quad, 1 = alpha glyph tinted by
@@ -48,11 +49,24 @@ Batch :: struct {
 	first:   u32,
 	count:   u32,
 	blur:    f32, // .Blur: radius in px
+	level:   u8,  // .Group_Begin / .Group_End: which of the target's group pictures
 }
 
 // Batch_Kind: .Draw is a vkCmdDraw range; .Blur is a break where the scene
 // so far is blurred into the target's blur images (see blur.odin).
-Batch_Kind :: enum u8 { Draw, Blur }
+// .Group_Begin turns drawing to the group picture at `level`, cleared over
+// `scissor`; .Group_End turns it back to what it was drawing on, and the
+// batch after it lays the picture on (GROUP_PAGE + level).
+Batch_Kind :: enum u8 { Draw, Blur, Group_Begin, Group_End }
+
+// Group_Open is a group begun and not yet ended, while batching.
+@(private)
+Group_Open :: struct {
+	area:    [4]f32, // the whole pixels it covers, clipped
+	opacity: f32,
+	level:   u8,
+	drawn:   bool, // it has a picture of its own; else drawn straight through
+}
 // ------------------------------------------------------------- batching
 
 // build_batches fills r.verts / r.batches from cmds, tracking the clip stack.
@@ -65,9 +79,31 @@ build_batches :: proc(r: ^Renderer, cmds: []Cmd, extent: [2]u32) {
 	full := [4]f32{0, 0, f32(extent.x), f32(extent.y)}
 	append(&r.clips, full)
 	scissor, visible := scissor_of(full, extent)
+	open := make([dynamic]Group_Open, 0, MAX_GROUPS, context.temp_allocator)
+	depth := 0 // groups open with a picture of their own
 
 	for c in cmds {
 		switch v in c {
+		case Group_Begin:
+			// The group clips what it draws: a pass may not draw outside its
+			// area, and the picture is cleared and laid on over that alone.
+			area := rect_intersect(r.clips[len(r.clips) - 1], v.rect)
+			sc, vis := scissor_of(area, extent)
+			if !(v.opacity > 0) { // nothing of it shows: what is in it is not drawn either
+				area, vis = {}, false
+			}
+			g := Group_Open{opacity = min(v.opacity, 1), level = u8(depth), drawn = vis && depth < MAX_GROUPS}
+			if vis do g.area = {f32(sc.x), f32(sc.y), f32(sc.w), f32(sc.h)}
+			append(&open, g)
+			append(&r.clips, area)
+			scissor, visible = scissor_of(area, extent)
+			if g.drawn {
+				append(&r.batches, Batch{kind = .Group_Begin, level = g.level, scissor = sc})
+				depth += 1
+			}
+		case Group_End:
+			if len(open) == 0 { continue } // unbalanced ends are ignored, as unbalanced pops are
+			scissor, visible = end_group(r, &open, &depth, extent)
 		case Clip_Push:
 			top := r.clips[len(r.clips) - 1]
 			append(&r.clips, rect_intersect(top, v.rect))
@@ -140,6 +176,7 @@ build_batches :: proc(r: ^Renderer, cmds: []Cmd, extent: [2]u32) {
 			b.count += 6
 		}
 	}
+	for len(open) > 0 { end_group(r, &open, &depth, extent) } // a group left open still lands
 }
 
 // batch_for returns the batch new vertices should go into: the last one if it
@@ -297,6 +334,36 @@ emit_backdrop :: proc(verts: ^[dynamic]Vertex, b: Backdrop, extent: [2]u32) {
 	sat := b.saturation if b.saturation > 0 else 1
 	v := Vertex{color = b.tint, rect = b.rect, radius = b.radius, border = {sat, b.noise, clamp(b.fade, 0, 1), 0}, kind = kind_square(KIND_BACKDROP, b.square)}
 	emit_rect(verts, v, {x0, y0}, {x1, y1}, {x0 / w, y0 / h}, {x1 / w, y1 / h})
+}
+
+// end_group closes the innermost open group: its clip goes, drawing turns
+// back to what it was on, and its picture is laid on over the pixels it
+// covered. Returns the scissor in force after it.
+@(private)
+end_group :: proc(r: ^Renderer, groups: ^[dynamic]Group_Open, drawn: ^int, size: [2]u32) -> (sc: Scissor, vis: bool) {
+	g := pop(groups)
+	if len(r.clips) > 1 { pop(&r.clips) }
+	sc, vis = scissor_of(r.clips[len(r.clips) - 1], size)
+	if !g.drawn { return }
+	drawn^ -= 1
+	append(&r.batches, Batch{kind = .Group_End, level = g.level})
+	if vis {
+		b := batch_for(r, GROUP_PAGE + Page(g.level), sc)
+		emit_group(&r.verts, g.area, g.opacity, size)
+		b.count += 6
+	}
+	return
+}
+
+// emit_group appends the quad laying a group's picture on over `area` (whole
+// device pixels), sampled where each pixel is, at `opacity`.
+@(private)
+emit_group :: proc(verts: ^[dynamic]Vertex, area: [4]f32, opacity: f32, extent: [2]u32) {
+	ex := [2]f32{f32(extent.x), f32(extent.y)}
+	p0 := [2]f32{area.x, area.y}
+	p1 := p0 + [2]f32{area.z, area.w}
+	v := Vertex{color = {1, 1, 1, opacity}, rect = area, kind = KIND_GROUP}
+	emit_rect(verts, v, p0, p1, p0 / ex, p1 / ex)
 }
 
 // emit_glow appends a KIND_GLOW quad: the glyph's box grown by 1.5 × the

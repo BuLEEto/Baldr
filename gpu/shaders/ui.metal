@@ -269,6 +269,13 @@ fragment float4 f_main(V_Out in [[stage_in]],
         return float4(b, a * cov * (1.0 - in.v_border.z));
     }
 
+    if (kind == 9u) {                           // KIND_GROUP
+        // a group drawn into a picture of its own, which blending left
+        // premultiplied, laid on at one opacity
+        float4 s = tex.sample(samp, in.v_uv);
+        return float4(s.a > 0.0 ? s.rgb / s.a : float3(0.0), s.a * in.v_color.a);
+    }
+
     // Every kind is handled above, so one arriving here is a batcher bug;
     // magenta makes it visible.
     return float4(1.0, 0.0, 1.0, 0.5);

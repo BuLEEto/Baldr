@@ -56,6 +56,8 @@ Target_State :: struct {
 	size_px: [2]u32,
 	frames:  [FRAMES_IN_FLIGHT]Frame,
 	slot:    int, // the frame drawn next
+	groups:     [MAX_GROUPS]^MTL.Texture, // a group's picture per depth, made when first drawn
+	group_idle: int,                      // frames drawn since one last had a group
 }
 
 // FRAMES_IN_FLIGHT is how many of a target's frames may be on the GPU at
@@ -500,6 +502,7 @@ target_frames_release :: proc(r: ^Renderer, ts: ^Target_State) {
 		delete(f.retire)
 		f = {}
 	}
+	metal_groups_release(ts)
 }
 
 // target_fault says why the last target_add failed (api.odin).
@@ -586,18 +589,55 @@ render :: proc(r: ^Renderer, t: Target, cmds: []Cmd, clear: [4]f32, damage: [][4
 	dtex := drawable->texture()
 	enc := scene_enc(r, cb, dtex, frame.vbuf, clear, true, &viewport)
 
+	uses_groups := false
+	for b in r.batches do if b.kind == .Group_Begin { uses_groups = true; break }
+	ts.group_idle = 0 if uses_groups else ts.group_idle + 1
+	if ts.group_idle > GROUP_KEEP_FRAMES do metal_groups_release(ts) // a frame in flight keeps what it samples alive itself
+
+	on := dtex // what is being drawn into: the drawable, or a group's picture
+	under: [MAX_GROUPS]^MTL.Texture
+	made: [MAX_GROUPS]bool // each depth's picture, this frame
+	depth := 0
 	for b in r.batches {
-		if b.kind == .Blur {
-			// Everything so far is on the drawable; blur it and carry on.
+		switch b.kind {
+		case .Draw:
+		case .Blur:
+			// Everything so far is on the drawable; blur it and carry on
+			// where drawing was: a group's glass blurs what is behind it.
 			enc->endEncoding()
 			blur_run(r, cb, dtex, ts.size_px, b.blur)
-			enc = scene_enc(r, cb, dtex, frame.vbuf, clear, false, &viewport)
+			enc = scene_enc(r, cb, on, frame.vbuf, clear, false, &viewport)
+			continue
+		case .Group_Begin:
+			if depth >= MAX_GROUPS do continue // the batcher never opens one deeper
+			under[depth] = on
+			depth += 1
+			// One that cannot be made is drawn straight through, unfaded,
+			// and its picture is never laid on.
+			g := metal_group_ensure(r, ts, int(b.level), dtex->pixelFormat())
+			made[b.level] = g != nil
+			if g == nil do continue
+			enc->endEncoding()
+			on = g
+			enc = scene_enc(r, cb, on, frame.vbuf, {0, 0, 0, 0}, true, &viewport)
+			continue
+		case .Group_End:
+			if depth == 0 do continue
+			depth -= 1
+			if !made[b.level] do continue
+			enc->endEncoding()
+			on = under[depth]
+			enc = scene_enc(r, cb, on, frame.vbuf, clear, false, &viewport)
 			continue
 		}
 		if b.count == 0 do continue
 		page := b.page if b.page != 0 else r.white
 		tex: ^MTL.Texture
-		if page == BLUR_PAGE {
+		if page >= GROUP_PAGE && page < GROUP_PAGE + MAX_GROUPS {
+			level := int(page - GROUP_PAGE)
+			if !made[level] do continue
+			tex = ts.groups[level]
+		} else if page == BLUR_PAGE {
 			tex = r.blur_tex // nil until a .Blur batch has run: falls back below
 		} else if ps := page_state(r, page); ps != nil {
 			tex = ps.tex
@@ -649,6 +689,43 @@ render :: proc(r: ^Renderer, t: Target, cmds: []Cmd, clear: [4]f32, damage: [][4
 		cb->commit()
 	}
 	return .OK
+}
+
+// ------------------------------------------------------------------- groups
+//
+// A group faded as one picture, as on Vulkan (group.odin): what it draws goes
+// into a texture of the drawable's size and format, cleared, which a
+// KIND_GROUP quad then lays on at the group's opacity.
+
+// How many frames a target draws without a group before its pictures go.
+@(private) GROUP_KEEP_FRAMES :: 300
+
+@(private)
+metal_group_ensure :: proc(r: ^Renderer, ts: ^Target_State, level: int, format: MTL.PixelFormat) -> ^MTL.Texture {
+	if level < 0 || level >= MAX_GROUPS do return nil
+	if g := ts.groups[level]; g != nil {
+		if u32(g->width()) == ts.size_px.x && u32(g->height()) == ts.size_px.y && g->pixelFormat() == format do return g
+		g->release() // a frame in flight that samples it keeps it alive
+		ts.groups[level] = nil
+	}
+	td := MTL.TextureDescriptor.alloc()->init()
+	defer td->release()
+	td->setTextureType(._2D)
+	td->setPixelFormat(format)
+	td->setWidth(NS.UInteger(ts.size_px.x))
+	td->setHeight(NS.UInteger(ts.size_px.y))
+	td->setUsage({.RenderTarget, .ShaderRead})
+	td->setStorageMode(.Private)
+	ts.groups[level] = r.dev->newTextureWithDescriptor(td)
+	return ts.groups[level]
+}
+
+@(private)
+metal_groups_release :: proc(ts: ^Target_State) {
+	for &g in ts.groups do if g != nil {
+		g->release()
+		g = nil
+	}
 }
 
 // -------------------------------------------------------------- frosted glass

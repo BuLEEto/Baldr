@@ -38,6 +38,8 @@ Target_State :: struct {
 
 	can_blit: bool,       // swapchain images have TRANSFER_SRC (needed by Backdrop on an opaque target)
 	blur:     Blur_State, // quarter-res ping-pong images for Backdrop; sized to `extent`
+	groups:     [MAX_GROUPS]Sampled_Image, // a group's picture per depth, made when first drawn (group.odin)
+	group_idle: int,                       // frames drawn since one last had a group
 
 	// A transparent target draws into its scene, which the present pass
 	// writes to the swapchain as the compositor reads it (present.odin).
@@ -429,6 +431,7 @@ swapchain_destroy :: proc(r: ^Renderer, ts: ^Target_State) {
 	if ts.swapchain == 0 && ts.images == nil && ts.retired == {} { return }
 	vk.DeviceWaitIdle(r.device)
 	blur_destroy(r, &ts.blur)
+	groups_destroy(r, ts)
 	sampled_image_destroy(r, &ts.scene)
 	swapchain_images_destroy(r, ts)
 	if ts.swapchain != 0 { vk.DestroySwapchainKHR(r.device, ts.swapchain, nil) }

@@ -117,6 +117,14 @@ render_draw :: proc(t: ^Tree, cmds: []Draw_Cmd, origin: [2]f32, scale: f32, sink
 		case Draw_Clip_Pop:
 			append(out, gpu.Clip_Pop{})
 			if len(clips) > 0 do vis = pop(&clips)
+		case Draw_Group_Push: // a group clips what it draws, as a clip does
+			r := [4]f32{v.rect.x * s, v.rect.y * s, v.rect.w * s, v.rect.h * s}
+			append(out, gpu.Group_Begin{rect = r, opacity = v.opacity})
+			append(&clips, vis)
+			vis = rect4_meet(vis, r)
+		case Draw_Group_Pop:
+			append(out, gpu.Group_End{})
+			if len(clips) > 0 do vis = pop(&clips)
 		case Draw_Glow_Push:
 			append(&glows, glow)
 			glow = v.glow

@@ -53,7 +53,7 @@ bounds_check :: proc(t: ^Tree, d: ^Node_Data, cmds: []Draw_Cmd, bounds, clip: Re
 		case Draw_Line:
 			hw := v.width / 2
 			r = {min(v.a.x, v.b.x) - hw, min(v.a.y, v.b.y) - hw, abs(v.a.x - v.b.x) + v.width, abs(v.a.y - v.b.y) + v.width}
-		case Draw_Glow_Push, Draw_Glow_Pop, Draw_Layer, Draw_Cells, Draw_Typeset:
+		case Draw_Glow_Push, Draw_Glow_Pop, Draw_Layer, Draw_Cells, Draw_Typeset, Draw_Group_Push, Draw_Group_Pop:
 			continue // a halo inside the glow's reserved room, another layer, or cells and lines placed by their own widgets
 		}
 		seen := rect_clip(r, cur)

@@ -73,6 +73,7 @@ Renderer :: struct {
 	present_layout:    vk.PipelineLayout,       // desc_layout + 8-byte fragment push constant (present.odin)
 	present_pipelines: [dynamic]Pipeline_Entry, // a transparent target's present pass, per swapchain format
 	cur_blur_set:    vk.DescriptorSet,         // blurred scene bound for BLUR_PAGE draws during a render
+	cur_group_sets:  [MAX_GROUPS]vk.DescriptorSet, // each depth's group picture, for GROUP_PAGE draws during a render; 0 when it could not be made
 
 	targets: [MAX_TARGETS]Target_State, // Target = index + 1
 	pages:   [dynamic]Page_State,       // Page   = index + 1; pages[0] is WHITE_PAGE

@@ -9980,6 +9980,14 @@ Style :: struct {
 	border_w: f32,
 	border:   Color,
 	opacity:  f32,
+	// The node and everything in it fade as one picture, drawn on its own and
+	// laid on at its opacity, so a label over a photograph never shows the
+	// photograph through itself half way. Its `opacity`, its own enter and
+	// exit fades, a reveal's and the fades of what it sits in all fade it
+	// whole, its backing too (`whole` has no say). It costs a picture the
+	// window's size while it is between shown and gone, and four nest at
+	// most; one deeper fades piece by piece.
+	fade_as_one: bool,
 	shadow:   Shadow_Style,
 	material: Material, // frosted glass; zero = none
 	glow:     Glow,     // a halo behind this node's own text or icon, whatever is behind it (icon_view's `label_over`); zero = none
@@ -10109,6 +10117,8 @@ Draw_Cmd :: union {
 	Draw_Layer,
 	Draw_Cells,
 	Draw_Typeset,
+	Draw_Group_Push,
+	Draw_Group_Pop,
 }
 ```
 
@@ -10128,6 +10138,12 @@ Draw_Clip_Push :: struct { rect: Rect }
 
 ```odin
 Draw_Glow_Push :: struct { glow: Glow } // the text and icons that follow, until the matching pop, get this glow behind them (zero: none); text on Clear glass
+```
+
+### `Draw_Group_Push`
+
+```odin
+Draw_Group_Push :: struct { rect: Rect, opacity: f32 } // what follows, until the matching pop, is drawn as one picture and laid on at `opacity`: a node with `fade_as_one`; `rect` is all it draws
 ```
 
 ### `Layer`
