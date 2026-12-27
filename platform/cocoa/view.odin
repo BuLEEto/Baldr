@@ -114,7 +114,17 @@ view_make :: proc(c: ^Cocoa, s: ^Surface, frame: NS.Rect) -> ^NS.View {
 	// which a bare `id` does not, and `alloc` cannot be sent to a Class.
 	v := cast(^NS.View)obj
 	v = intrinsics.objc_send(^NS.View, v, "initWithFrame:", frame)
-	if v != nil do drag_register(v) // …and it takes drops (drag.odin)
+	if v == nil do return nil
+	drag_register(v) // …and it takes drops (drag.odin)
+	// The pointer's arrival and departure come from an area of the view's
+	// own. The cursor rect (cursor.odin) sends entered and exited too, each
+	// time the cursor changes, with the pointer still inside.
+	area := NS.TrackingArea.alloc()->initWithRect({}, {.MouseEnteredAndExited, .ActiveInKeyWindow, .InVisibleRect}, cast(NS.id)v, nil)
+	if area != nil {
+		v->addTrackingArea(area)
+		area->release() // the view keeps it
+		s.tracking = area
+	}
 	return v
 }
 

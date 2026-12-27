@@ -105,6 +105,7 @@ Surface :: struct {
 	cursor:        ^Cur_Cursor, // cursor.odin: the pointer's shape over this window
 	cursor_owned:  bool,        // …and whether we allocated it (a picture) or AppKit shares it
 	cursor_hidden: bool,        // …and whether the pointer is hidden for it
+	tracking:      ^NS.TrackingArea, // view.odin: the one area whose entered and exited are the pointer's; the view owns it
 
 	// `initWithOdinString` is `initWithBytesNoCopy`, so the bytes behind a
 	// title must outlive the NSString. This owns them.
@@ -389,7 +390,12 @@ destroy_surface :: proc(c: ^Cocoa, s: ^Surface) {
 	}
 	if s.win != nil {
 		s.win->setDelegate(nil)
+		// AppKit fades a closed window out. Let go of at the close, it never
+		// finishes and stays on the screen, transparent; a second is past the fade.
+		s.win->setReleasedWhenClosed(false)
 		s.win->close()
+		intrinsics.objc_send(nil, s.win, "performSelector:withObject:afterDelay:",
+			ObjC.sel_registerName("release"), ObjC.id(nil), NS.TimeInterval(1))
 	}
 	delete(s.title, c.allocator)
 	idx := int(s.id) - 1
@@ -826,10 +832,15 @@ translate :: proc(c: ^Cocoa, ev: ^NS.Event) {
 			pos = point(s, ev), precise = precise,
 			mods = mods_from_flags(u64(transmute(NS.UInteger)ev->modifierFlags())),
 		})
-	case .MouseEntered:
-		append(&c.queue, platform.Ev_Pointer_Enter{surface = s.id, pos = point(s, ev)})
-	case .MouseExited:
-		append(&c.queue, platform.Ev_Pointer_Leave{surface = s.id})
+	case .MouseEntered, .MouseExited:
+		// A cursor rect's crossings are AppKit's business: they come each
+		// time the cursor changes, and a leave in a drag hands it to the system.
+		if s.tracking == nil || ev->trackingArea() != s.tracking do return
+		if kind == .MouseEntered {
+			append(&c.queue, platform.Ev_Pointer_Enter{surface = s.id, pos = point(s, ev)})
+		} else {
+			append(&c.queue, platform.Ev_Pointer_Leave{surface = s.id})
+		}
 	}
 }
 

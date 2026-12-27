@@ -113,6 +113,15 @@ version may break the API; every break is listed here.
 
 ### Fixed
 
+- On macOS every change of cursor read as the pointer leaving the window and
+  coming back. Hover was dropped each time, and a drag that can leave its
+  window (a tab, rows with files) left it as it began, so it could not be
+  reordered inside the window.
+- On macOS a drag of the app's own carried back over one of its windows was
+  let go on nothing, because the app could not say it would take it while the
+  system carried it. It lands where a drop there would: its own strip, or
+  another window's.
+- On macOS a closed window stayed on the screen, transparent.
 - Escape with a tooltip showing puts the tip away and goes on to whatever else
   wants it: a dialog, a find bar, the window's own Escape. It took a press of its
   own.
@@ -178,8 +187,8 @@ version may break the API; every break is listed here.
   went to the program in the terminal, and the drag carried on.
 - On X11, Escape while a drag was outside the window ended it in the app only:
   letting go still dropped the files on whatever was under the pointer.
-- On X11 and macOS a drag that left its window and came back could not be
-  dropped there.
+- On X11 a drag that left its window and came back could not be dropped
+  there.
 - On X11 the app stopped hearing clicks when the window a drag came from closed
   as it was dropped.
 - On Windows a drag interrupted with the button still down (Alt+Tab) was

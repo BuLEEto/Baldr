@@ -140,11 +140,23 @@ v_dragging_entered :: proc "c" (self: ObjC.id, cmd: ObjC.SEL, sender: ObjC.id) -
 	own = c.drag_out.live
 
 	if c.debug_files do fmt.eprintfln("baldr/cocoa: drag entered surface %v offering %v", s.id, c.drag_in.mimes[:])
+	pos := drag_point(self, sender)
 	append(&c.queue, platform.Ev_Drag_Enter{
-		surface = s.id, pos = drag_point(self, sender), mimes = c.drag_in.mimes[:], own = own,
+		surface = s.id, pos = pos, mimes = c.drag_in.mimes[:], own = own,
 	})
 	b_wake(&c.backend)
+	if own do return own_drag_op(c, s, pos)
 	return DRAG_OP_NONE // nothing is accepted until the toolkit has seen it
+}
+
+// own_drag_op answers for a drag this process started. AppKit carries it
+// with the pump inside sendEvent until it is let go, so the toolkit never
+// sees the motion in time to answer; it is asked here instead.
+@(private = "file")
+own_drag_op :: proc(c: ^Cocoa, s: ^Surface, pos: [2]f32) -> NS.UInteger {
+	b := &c.backend
+	if b.drag_takes_callback == nil do return DRAG_OP_NONE
+	return DRAG_OP_MOVE if b.drag_takes_callback(b.drag_takes_user, s.id, pos) else DRAG_OP_NONE
 }
 
 @(private)
@@ -153,8 +165,10 @@ v_dragging_updated :: proc "c" (self: ObjC.id, cmd: ObjC.SEL, sender: ObjC.id) -
 	if s == nil do return DRAG_OP_NONE
 	c := s.cocoa
 	context = c.ctx
-	append(&c.queue, platform.Ev_Drag_Motion{surface = s.id, pos = drag_point(self, sender)})
+	pos := drag_point(self, sender)
+	append(&c.queue, platform.Ev_Drag_Motion{surface = s.id, pos = pos})
 	b_wake(&c.backend)
+	if c.drag_out.live do return own_drag_op(c, s, pos)
 	return DRAG_OP_COPY if c.drag_in.accept else DRAG_OP_NONE
 }
 

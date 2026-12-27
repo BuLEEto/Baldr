@@ -788,12 +788,20 @@ drag_clear_strings :: proc(ui: ^Ui($Msg)) {
 // kind, and where on it the drop would land.
 @(private)
 drop_target_at :: proc(ui: ^Ui($Msg), pos: [2]f32) -> (target: Node, position: Drop_Position) {
+	return drop_target_for(ui, pos, ui.drag.kind, ui.drag.source, ui.drag.previewing)
+}
+
+// drop_target_for is drop_target_at for a drag described rather than held:
+// its kind, its source here (NODE_NONE for another window's), and whether
+// that source is showing the slot it proposes.
+@(private)
+drop_target_for :: proc(ui: ^Ui($Msg), pos: [2]f32, kind: string, source: Node, previewing: bool) -> (target: Node, position: Drop_Position) {
 	t := &ui.tree
 	for cur := hit_test(t, pos); cur != NODE_NONE; {
 		// Over the faded source in the slot it proposes: that slot, not a
 		// container round it that takes drops too (drag_preview_update).
-		if cur == ui.drag.source && ui.drag.previewing do return NODE_NONE, .On
-		if dt, ok := t.drops[cur]; ok && cur != ui.drag.source && (dt.accepts == "" || dt.accepts == ui.drag.kind) {
+		if cur == source && previewing do return NODE_NONE, .On
+		if dt, ok := t.drops[cur]; ok && cur != source && (dt.accepts == "" || dt.accepts == kind) {
 			// on_place makes a placed icon view a target for its own items
 			// with no on_drop: moving an icon about is not a drop
 			if _, has := ui.on_drop[cur]; has || icon_view_takes_place(ui, cur) {
@@ -1084,6 +1092,21 @@ drag_ext_motion :: proc(ui: ^Ui($Msg), pos: [2]f32) -> bool {
 		ui.dnd.accept(ui.dnd.user, target != NODE_NONE || ui.drag.previewing) // …or in the slot being previewed (drag_landing)
 	}
 	return true
+}
+
+// drag_carried_takes: whether `ui` would take, at `pos`, the drag that
+// `from` (the same window, or another of the app's) has handed to the
+// platform: what drag_ext_motion would tell it, read from the last layout
+// with nothing changed. For a platform whose carry leaves no turn for events.
+@(private)
+drag_carried_takes :: proc(ui: ^Ui($Msg), from: ^Ui(Msg), pos: [2]f32) -> bool {
+	if !from.drag.active || !from.drag.compositor do return false
+	if ui == from {
+		target, _ := drop_target_at(ui, pos)
+		return target != NODE_NONE || ui.drag.previewing
+	}
+	target, _ := drop_target_for(ui, pos, from.drag.kind, NODE_NONE, false)
+	return target != NODE_NONE
 }
 
 // drag_ext_leave: the drag left the window: another app's is over for

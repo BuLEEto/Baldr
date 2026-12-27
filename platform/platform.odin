@@ -1194,6 +1194,11 @@ Backend :: struct {
 	// the surface keeps painting. Optional for backends without modal loops.
 	redraw_callback: proc(user: rawptr, s: Surface),
 	redraw_user:     rawptr,
+	// Set by the toolkit, called by the backend ONLY while the platform
+	// carries a drag of this app's own with the pump swallowed (macOS):
+	// whether a drop at `pos` on `s` would be taken. Reads, changes nothing.
+	drag_takes_callback: proc(user: rawptr, s: Surface, pos: [2]f32) -> bool,
+	drag_takes_user:     rawptr,
 
 	system_theme:  proc(b: ^Backend) -> Ev_Theme,
 	// open_url hands `url` to the desktop's own handler — the browser, the

@@ -1057,6 +1057,16 @@ drag_source_ctx :: proc(rt: ^Runtime($State, $Msg)) -> ^Surface_Ctx(Msg) {
 	return nil
 }
 
+// own_drag_takes answers Backend.drag_takes_callback: the window `s` asked
+// about the drag one of ours has out, from inside a carry that leaves the
+// event loop no turn. A popup's points are its own, so it takes nothing.
+@(private)
+own_drag_takes :: proc(rt: ^Runtime($State, $Msg), s: platform.Surface, pos: [2]f32) -> bool {
+	c, from := ctx_for(rt, s), drag_source_ctx(rt)
+	if c == nil || from == nil || c.surf != s do return false
+	return drag_carried_takes(&c.ui, &from.ui, pos)
+}
+
 @(private)
 dnd_start_cb :: proc(user: rawptr, surface: u32, items: []Clip_Item, serial: u32, icon: Drag_Icon) -> bool {
 	b := (^platform.Backend)(user)
@@ -2578,6 +2588,10 @@ run :: proc(app: App($State, $Msg)) -> Error {
 	workspaces_take(backend)
 	backend.redraw_callback = modal_redraw
 	backend.redraw_user = &rt.frames
+	backend.drag_takes_callback = proc(user: rawptr, s: platform.Surface, pos: [2]f32) -> bool {
+		return own_drag_takes((^Runtime(State, Msg))(user), s, pos)
+	}
+	backend.drag_takes_user = &rt
 
 	if app.init != nil do rt.state = app.init()
 	defer {

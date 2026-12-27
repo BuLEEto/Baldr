@@ -429,6 +429,33 @@ a_tab_dragged_to_another_windows_strip :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(a.msgs), 0)
 }
 
+// Asked while the platform carries it, with no event seen and no frame drawn,
+// a window answers from its last layout as drag_ext_motion would, the window
+// it left and another of the app's alike, and asking changes nothing.
+@(test)
+a_carried_tab_is_answered_from_the_last_layout :: proc(t: ^testing.T) {
+	a, b: Ui(Dnd_Ext_Tab_Msg)
+	fa, fb: Fake_Dnd
+	defer delete(fa.accepts)
+	defer delete(fb.accepts)
+	tabs_open(&a, &fa, 1)
+	defer ui_destroy(&a)
+	tabs_open(&b, &fb, 2)
+	defer ui_destroy(&b)
+	tab, next := tabs_window(&a, 1)
+	other, _ := tabs_window(&b, 11)
+	testing.expect(t, !drag_carried_takes(&b, &a, middle_of(&b, other)), "nothing is out yet")
+	carried_out(&a, tab)
+	testing.expect(t, a.drag.compositor, "fixture: it left the first window")
+	target, accepted := a.drag.target, len(fa.accepts)
+	testing.expect(t, drag_carried_takes(&a, &a, middle_of(&a, next)), "the other tab of its own window")
+	testing.expect(t, !drag_carried_takes(&a, &a, middle_of(&a, tab)), "not its own place")
+	testing.expect(t, !drag_carried_takes(&a, &a, {390, 290}), "not empty space")
+	testing.expect(t, drag_carried_takes(&b, &a, middle_of(&b, other)), "a tab of another window")
+	testing.expect(t, !drag_carried_takes(&b, &a, {390, 290}), "not that window's empty space")
+	testing.expect(t, a.drag.target == target && len(fa.accepts) == accepted && len(fb.accepts) == 0 && !b.drag.active, "and nothing changed")
+}
+
 // Without leaves_window a drag with no files stays in the window, released
 // outside it or not. With files as well, letting go on nothing says so and
 // names no files: they went nowhere. A source of files alone hears only of
