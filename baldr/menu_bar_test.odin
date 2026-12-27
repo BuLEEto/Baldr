@@ -45,9 +45,8 @@ rebuild :: proc(ui: ^Ui(Ov_Msg)) -> Node {
 // A menu bar does not hold the keys once its menu has closed, or the app's
 // own Enter would open the menu again. A click on a title never takes the
 // keys (Tab and F10 still reach it), and a menu closing by a chosen item or
-// a press away gives them back to whatever had them before it opened. Escape
-// is the exception and gives them to the title, so the bar stays navigable,
-// as on other desktops.
+// a press away gives them back to whatever had them before it opened; so does
+// Escape, unless the bar was opened from the keyboard (escape_test.odin).
 @(test)
 a_menu_bar_gives_the_keys_back_when_its_menu_closes :: proc(t: ^testing.T) {
 	ui: Ui(Ov_Msg)
@@ -128,7 +127,8 @@ menu_bar_opens_switches_and_is_keyboard_operable :: proc(t: ^testing.T) {
 	testing.expect(t, !ui.open[file] && ui.open[edit])
 	pop = node_first(&ui.tree, ui.tree.overlay)
 	testing.expect_value(t, node_get(&ui.tree, node_first(&ui.tree, pop)).access.name, "Undo")
-	// Right from inside the menu jumps to Help; Escape closes and focus returns to the title
+	// Right from inside the menu jumps to Help; Escape closes it and the keys
+	// go back where they were before the pointer opened it: nowhere
 	set_focus(&ui.tree, node_first(&ui.tree, pop), true)
 	testing.expect(t, key_event(&ui, .Right, true, {}))
 	rebuild(&ui)
@@ -138,7 +138,7 @@ menu_bar_opens_switches_and_is_keyboard_operable :: proc(t: ^testing.T) {
 	rebuild(&ui)
 	mb = ui.menu_bars[bar]
 	testing.expect_value(t, mb.open, -1)
-	testing.expect_value(t, ui.tree.focus, mb.titles[2])
+	testing.expect_value(t, ui.tree.focus, NODE_NONE)
 	fading := node_child_count(&ui.tree, ui.tree.overlay)
 	testing.expect(t, fading >= 1 && fading <= 3, "the menus we opened are fading out") // each title has its own dropdown node
 	ui_tick(&ui, 5000)

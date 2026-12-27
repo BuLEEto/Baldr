@@ -30,9 +30,9 @@ Dismiss_Rule :: struct($Msg: typeid) {
 	inside:  Node,
 	restore: Node, // where focus goes when the overlay closes with focus inside it
 	// …and where it goes when Escape closed it, when that differs: a menu
-	// bar's dropdown returns focus to its title on Escape so the bar stays
-	// navigable, but to the previous holder when an item is chosen or the
-	// menu is clicked away.
+	// bar's dropdown opened from the keyboard returns focus to its title on
+	// Escape so the bar stays navigable, but to the previous holder when an
+	// item is chosen or the menu is clicked away.
 	restore_key: Node,
 	by_key:      bool, // Escape closed it, so `restore_key` decides
 	// A press on the scrim does not dismiss this one: a form dialog's
@@ -239,8 +239,11 @@ sweep_overlay :: proc(ui: ^Ui($Msg)) {
 			if rule, ok := ui.dismiss[c]; ok {
 				back := rule.restore
 				if rule.by_key && rule.restore_key != NODE_NONE do back = rule.restore_key
-				if back != NODE_NONE && node_valid(t, back) {
-					if t.focus == NODE_NONE || overlay_child_of(t, t.focus) == c do set_focus(t, back, t.focus_visible)
+				if t.focus != NODE_NONE && overlay_child_of(t, t.focus) == c {
+					// nothing to give them back to: they leave with it, not stay on a fading item
+					set_focus(t, back if node_valid(t, back) else NODE_NONE, t.focus_visible)
+				} else if t.focus == NODE_NONE && back != NODE_NONE && node_valid(t, back) {
+					set_focus(t, back, t.focus_visible)
 				}
 			}
 			delete_key(&ui.dismiss, c)
@@ -1291,13 +1294,10 @@ tooltip_hide :: proc(ui: ^Ui($Msg)) {
 	}
 }
 
-// dismiss_escape is Escape's: the tooltip goes, and the innermost open
-// overlays close (dismiss_innermost).
+// dismiss_escape is Escape's: the innermost open overlays close
+// (dismiss_innermost). A tooltip is not one of them: key_event hides it
+// without spending the press.
 @(private)
-dismiss_escape :: proc(ui: ^Ui($Msg)) -> (any: bool) {
-	if ui.tip_anchor != NODE_NONE {
-		tooltip_hide(ui)
-		any = true
-	}
-	return dismiss_innermost(ui) || any
+dismiss_escape :: proc(ui: ^Ui($Msg)) -> bool {
+	return dismiss_innermost(ui)
 }

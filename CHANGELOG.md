@@ -69,6 +69,13 @@ version may break the API; every break is listed here.
   Windows programs put before it.
 - `steppers = .Stacked` on `number_input`: its buttons one over the other inside
   the field, for a narrow panel.
+- `draw_typeset` for a custom widget's painter: lines of a `Typeset` drawn as
+  `typeset_view` draws them, each run in its own face, slant, weight and ink,
+  and turned by `angle` as `draw_text` is. A grid of a thousand cells, each in
+  its own typeface, can be one widget.
+- `stretch` on `Typeset_Run`: its letters set wider or narrower than the face
+  draws them, no taller, as a word processor's character scale does (1% to
+  600%). Their advances widen with them; tracking does not.
 
 ### Changed
 
@@ -101,6 +108,19 @@ version may break the API; every break is listed here.
 
 ### Fixed
 
+- Escape with a tooltip showing puts the tip away and goes on to whatever else
+  wants it: a dialog, a find bar, the window's own Escape. It took a press of its
+  own.
+- Escape in a menu bar's menu opened with the pointer gives the keyboard back to
+  what had it, as choosing an item does. It went to the menu's title, so what
+  was typed next went nowhere and Enter opened the menu again. Opened from the
+  keyboard, Escape still goes to the title, so the bar can be walked on. After
+  sliding along the bar to another menu, choosing an item lost the keyboard
+  altogether.
+- A `typeset_view`, and a run with an ink of its own in it, fades with what
+  holds it. It stayed at full strength while a slide faded in under it.
+- A popup closing with the keyboard on one of its items lets it go when nothing
+  had it before, rather than leaving it on an item that is fading out.
 - A press on a scroll bar, one that closed a popover, and one on a split's
   divider or the window's edge were also given to a `pointer_samples` or
   `pointer_track` node under them: dragging the bar over a document selected in

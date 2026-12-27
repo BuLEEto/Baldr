@@ -257,6 +257,23 @@ draw_text_size :: proc(p: ^Painter, s: string, size: f32 = 0, weight := Font_Wei
 	return p.tree.measure_text(p.tree, s, px, wrap_width, weight, mono, 0, false)
 }
 
+// draw_typeset draws lines [first, first+count) of `ts` (`count` -1: to its
+// end) with the first one's top-left at `pos`, as `typeset_view` draws them:
+// each run in its own face, size, slant and ink, and a run without an ink in
+// `ink` (left out: the theme's text colour). `scale` multiplies the laid-out
+// lines, as a zoom does; `angle` turns them about `pos`, in radians, clockwise
+// on screen, as draw_text's does. `ts` is the app's: keep it alive and
+// unchanged until the view has been built again without it.
+draw_typeset :: proc(p: ^Painter, pos: [2]f32, ts: ^Typeset, first: int = 0, count: int = -1, ink: Color = {},
+	scale: f32 = 1, angle: f32 = 0) {
+	lo, hi := typeset_view_range(ts, first, count)
+	if lo >= hi do return
+	col := ink if ink.a > 0 else p.theme.color.on_surface
+	shown := painter_ink(p, {1, 1, 1, 1}).a // the node's opacity and a disabled dim, for a run's own ink too
+	append(&p.layer.cmds, Draw_Typeset{pos = pos, ts = ts, first = lo, count = hi - lo, color = col,
+		scale = scale if scale > 0 else 1, fade = 1 - shown, angle = angle})
+}
+
 // draw_clip limits what is drawn after it to `r`, until draw_unclip.
 draw_clip :: proc(p: ^Painter, r: Rect) {
 	append(&p.layer.cmds, Draw_Clip_Push{rect = r})

@@ -31,8 +31,10 @@ Menu_Bar_State :: struct {
 	switching: bool,
 	// Where the keys were when this bar's first menu opened, so closing gives
 	// them back there rather than to the title: a title left holding focus
-	// would re-open its menu on the app's next Enter.
+	// would re-open its menu on the app's next Enter. `remembered`, since
+	// nothing having the keys is an answer too.
 	focus_before: Node,
+	remembered:   bool,
 }
 
 menu_bar :: proc(ui: ^Ui($Msg), key: u64 = 0, loc := #caller_location) -> Node {
@@ -51,7 +53,7 @@ menu_bar :: proc(ui: ^Ui($Msg), key: u64 = 0, loc := #caller_location) -> Node {
 	st.bg = lk.fill
 	set_style(t, n, st)
 	mb := &ui.menu_bars[n]
-	if mb.open < 0 do mb.focus_before = NODE_NONE // nothing open: the next opening remembers afresh
+	if mb.open < 0 do mb.focus_before, mb.remembered = NODE_NONE, false // nothing open: the next opening remembers afresh
 	mb.count = 0
 	clear(&mb.titles)
 	open_scope(ui, n, loc)
@@ -112,9 +114,13 @@ menu_bar_menu :: proc(ui: ^Ui($Msg), title: string, loc := #caller_location) -> 
 	// Opened from the keyboard the title has the focus and gets it back;
 	// opened with the pointer it never had it, and the keys go back to
 	// whatever was using them.
-	if pcreated && mb.focus_before == NODE_NONE do mb.focus_before = t.focus
+	if pcreated && !mb.remembered do mb.focus_before, mb.remembered = t.focus, true
+	// Escape goes back to the title when the bar was being walked from the
+	// keyboard, so it stays navigable; opened with the pointer, it goes back
+	// to whatever had the keys, as choosing an item does.
+	from_keys := mb.focus_before != NODE_NONE && node_parent(t, mb.focus_before) == bar
 	set_rule(ui, pop, Dismiss_Rule(Msg){owner = n, anchor = n, inside = pop,
-		restore = mb.focus_before, restore_key = n}) // Escape goes back to the title, so the bar stays navigable
+		restore = mb.focus_before, restore_key = n if from_keys else NODE_NONE})
 	return true
 }
 
@@ -165,8 +171,9 @@ menu_bar_switch :: proc(ui: ^Ui($Msg), bar: Node, to: int, focus_title: bool) {
 	idx := ((to % len(mb.titles)) + len(mb.titles)) % len(mb.titles)
 	menu_bar_snap(ui, bar)
 	mb = &ui.menu_bars[bar] // snap may have rebuilt the map's storage
+	// `open` stays as it is: the next build settles it from the flags, and a
+	// bar seen with nothing open forgets where the keys came from
 	for title, i in mb.titles do ui.open[title] = i == idx
-	mb.open = -1 // the next build settles it from the open flags
 	ask_rebuild(ui)
 	if focus_title do set_focus(&ui.tree, mb.titles[idx], true)
 	for title in mb.titles do mark_paint_dirty(&ui.tree, title)

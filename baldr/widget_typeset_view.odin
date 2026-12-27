@@ -226,7 +226,7 @@ typeset_view_paint :: proc(t: ^Tree, n: Node, d: ^Node_Data, l: ^Layer) {
 	if disabled_within(t, n) do ink = t.theme.color.on_surface_muted
 	append(&l.cmds, Draw_Typeset{
 		pos = {d.abs.x, d.abs.y}, ts = st.ts, first = st.first, count = st.count,
-		color = ink, scale = st.scale,
+		color = ink, scale = st.scale, fade = 1 - t.paint_opacity,
 	})
 }
 

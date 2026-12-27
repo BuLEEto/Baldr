@@ -249,6 +249,9 @@ collect_focusable :: proc(t: ^Tree, n: Node, out: ^[dynamic]Node) {
 key_event :: proc(ui: ^Ui($Msg), key: Key, pressed: bool, mods: Mods) -> (consumed: bool) {
 	if !pressed do return false
 	t := &ui.tree
+	// Nobody thinks of a tip as open, so it goes and Escape carries on: to a
+	// field, an overlay, or the window's own shortcut.
+	if key == .Escape && ui.tip_anchor != NODE_NONE do tooltip_hide(ui)
 	if drag_key(ui, key, mods) do return true // Ctrl+X / Ctrl+V / Escape around a keyboard drag
 	if submenu_key(ui, key, mods) do return true // Right / Enter open a submenu row, Left / Escape leave its popup
 	if menu_bar_key(ui, key, mods) do return true // F10, and arrows across a menu bar's titles / menus

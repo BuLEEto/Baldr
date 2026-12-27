@@ -424,7 +424,7 @@ overlay_tooltip_shows_after_hover_delay_and_on_keyboard_focus :: proc(t: ^testin
 	set_focus(&ui.tree, anchor, true)
 	ui_tick(&ui, 9400)
 	testing.expect_value(t, ui.tip_anchor, anchor)
-	testing.expect(t, key_event(&ui, .Escape, true, {}), "Escape hides the tooltip")
+	testing.expect(t, !key_event(&ui, .Escape, true, {}), "Escape hides the tooltip and goes on to the window")
 	testing.expect_value(t, ui.tip_anchor, NODE_NONE)
 }
 

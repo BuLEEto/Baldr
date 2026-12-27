@@ -5515,9 +5515,9 @@ Dismiss_Rule :: struct($Msg: typeid) {
 	inside:  Node,
 	restore: Node, // where focus goes when the overlay closes with focus inside it
 	// …and where it goes when Escape closed it, when that differs: a menu
-	// bar's dropdown returns focus to its title on Escape so the bar stays
-	// navigable, but to the previous holder when an item is chosen or the
-	// menu is clicked away.
+	// bar's dropdown opened from the keyboard returns focus to its title on
+	// Escape so the bar stays navigable, but to the previous holder when an
+	// item is chosen or the menu is clicked away.
 	restore_key: Node,
 	by_key:      bool, // Escape closed it, so `restore_key` decides
 	// A press on the scrim does not dismiss this one: a form dialog's
@@ -6002,6 +6002,15 @@ draw_text_size :: proc(p: ^Painter, s: string, size: f32 = 0, weight := Font_Wei
 ```
 
 draw_text_size is the size `s` would take, without drawing it.
+
+### `draw_typeset`
+
+```odin
+draw_typeset :: proc(p: ^Painter, pos: [2]f32, ts: ^Typeset, first: int = 0, count: int = -1, ink: Color = {},
+	scale: f32 = 1, angle: f32 = 0)
+```
+
+draw_typeset draws lines [first, first+count) of `ts` (`count` -1: to its end) with the first one's top-left at `pos`, as `typeset_view` draws them: each run in its own face, size, slant and ink, and a run without an ink in `ink` (left out: the theme's text colour). `scale` multiplies the laid-out lines, as a zoom does; `angle` turns them about `pos`, in radians, clockwise on screen, as draw_text's does. `ts` is the app's: keep it alive and unchanged until the view has been built again without it.
 
 ### `draw_clip`
 
@@ -11807,6 +11816,22 @@ TYPESET_MAX_SIZE :: 20000
 
 TYPESET_MAX_SIZE is the largest em typeset takes, in pixels.
 
+### `TYPESET_MIN_STRETCH`
+
+```odin
+TYPESET_MIN_STRETCH :: f32(0.01)
+```
+
+The narrowest a run's letters may be squeezed (`Typeset_Run.stretch`): 1%, as in Word.
+
+### `TYPESET_MAX_STRETCH`
+
+```odin
+TYPESET_MAX_STRETCH :: f32(6)
+```
+
+The widest a run's letters may be stretched: 600%, as in Word.
+
 ### `Typeset_Style`
 
 ```odin
@@ -11893,6 +11918,7 @@ Typeset_Run :: struct {
 	no_ligatures: bool,  // "fi" stays two letters, and the face's contextual alternates (`calt`) are off too; joins a script cannot do without stay
 	shift:       f32,    // the baseline moves up by this many pixels: a superscript is positive, a subscript negative
 	tracking:    f32,    // thousandths of an em; 0 takes the style's
+	stretch:     f32,    // its letters this many times as wide as the face draws them, no taller: 0.8 squeezed, 1.5 stretched (0 and 1: as they are); their advances with them, tracking not
 	ink:         Color,  // what to draw it in; a zero alpha takes the colour the draw call was given
 	underline:   bool,
 	strike:      bool,

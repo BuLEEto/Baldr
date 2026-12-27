@@ -804,8 +804,8 @@ baldr.pointer_track(ui, n, on_hover)     // where the pointer is, for a preview
 
 - **Painting:** `draw_rect`, `draw_circle`, `draw_line`, `draw_polyline`,
   `draw_arc`, `draw_bezier`, `draw_icon`, `draw_text` (it copies the string,
-  so a `tprintf` is fine), `draw_text_size`, and `draw_clip` /
-  `draw_unclip`. There is no filled polygon yet. The painter gives `rect`, `theme` and `user`,
+  so a `tprintf` is fine), `draw_text_size`, `draw_typeset` (lines of a
+  `Typeset`, each run in its own face), and `draw_clip` / `draw_unclip`. There is no filled polygon yet. The painter gives `rect`, `theme` and `user`,
   and whether the widget is `hovered`, `pressed`, `focused` or `disabled`.
   What is drawn dims with a disabled or fading container by itself.
 - **Size:** `width` / `height` / `flex`, or a `measure` proc that answers

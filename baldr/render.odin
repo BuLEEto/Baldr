@@ -282,17 +282,26 @@ render_typeset :: proc(te: ^Text_Engine, v: Draw_Typeset, s: f32, sink: ^Atlas_S
 	lo := clamp(v.first, 0, len(ts.lines))
 	hi := clamp(v.first + v.count, lo, len(ts.lines))
 	if lo >= hi do return
+	shown := clamp(1 - v.fade, 0, 1)
+	if shown <= 0 do return
 	start := len(out)
 	defer glow_under(out, start, glow, s)
 	off := [2]f32{0, ts.lines[lo].rect.y} // the first line drawn sits at v.pos
 	k := v.scale if v.scale > 0 else 1   // a scaling layer above us: the geometry is laid out, so it scales here
+	// Turned, as render_text is: laid out upright and turned about `pos`,
+	// rasterised at twice the size off a right angle so edges stay crisp.
+	pivot := v.pos * s
+	over := f32(1)
+	if v.angle != 0 {
+		if r := math.mod(abs(v.angle), math.PI / 2); r > 1e-4 && math.PI / 2 - r > 1e-4 do over = 2
+	}
 	for li in lo ..< hi {
 		l := ts.lines[li]
 		span := ts.spans[li]
 		baseline := math.round((v.pos.y + (l.baseline - off.y) * k) * s)
 		// underline and strike first, so a glyph is never drawn under its
 		// own rule; each run's stretch of the line is one quad
-		typeset_rules(v, ts, li, s, k, baseline, off, out)
+		typeset_rules(v, ts, li, s, k, baseline, off, shown, pivot, out)
 		for gi in span[0] ..< span[0] + span[1] {
 			g := ts.glyphs[gi]
 			if g.blank do continue
@@ -302,16 +311,28 @@ render_typeset :: proc(te: ^Text_Engine, v: Draw_Typeset, s: f32, sink: ^Atlas_S
 			gy := baseline + (g.pos.y - l.baseline) * k * s // the run's shift and the glyph's own GPOS offset
 			fx := math.floor(gx)
 			subpx := u8(int((gx - fx) * 4)) & 3
-			if slot, up, ok := glyph_slot_any(te, g.font, g.id, px, subpx); ok {
+			// A run set wider or narrower: rasterised at its larger dimension
+			// and drawn smaller along the other, so it is only ever shrunk,
+			// never enlarged and blurred; from its exact origin, as a shift
+			// would be squeezed with it.
+			st := ts.runs[g.run].stretch if int(g.run) < len(ts.runs) && ts.runs[g.run].stretch > 0 else 1
+			big := max(st, 1)
+			if st != 1 do subpx = 0
+			if slot, up, ok := glyph_slot_any(te, g.font, g.id, px * over * big, subpx); ok {
 				ensure_pages(te, sink)
 				format := runa.Atlas_Format.RGBA8 if slot.is_color else runa.Atlas_Format.Alpha8
 				ink := v.color
 				if int(g.run) < len(ts.runs) && ts.runs[g.run].ink.a > 0 do ink = ts.runs[g.run].ink
+				ink.a *= shown
+				exact := up == 1 && st == 1
+				ky := up / over / big
 				append(out, gpu.Glyph{
-					rect  = glyph_rect(slot, {fx if up == 1 else gx, math.round(gy)}, up),
+					rect  = glyph_rect_xy(slot, {fx if exact else gx, math.round(gy)}, {ky * st, ky}),
 					uv    = slot.uv_rect if up == 1 else slot_uv_scaled(slot),
 					page  = te.pages[format][slot.page_index].page,
 					color = ink,
+					angle = v.angle,
+					pivot = pivot,
 				})
 			}
 		}
@@ -323,6 +344,13 @@ render_typeset :: proc(te: ^Text_Engine, v: Draw_Typeset, s: f32, sink: ^Atlas_S
 @(private)
 glyph_rect :: proc "contextless" (slot: runa.Atlas_Slot, at: [2]f32, k: f32) -> [4]f32 {
 	return {at.x + slot.bearing.x * k, at.y + slot.bearing.y * k, f32(slot.px_size.x) * k, f32(slot.px_size.y) * k}
+}
+
+// glyph_rect_xy is glyph_rect drawn `k.x` times as wide and `k.y` times as
+// tall as it was rasterised: a run set wider or narrower than its face.
+@(private)
+glyph_rect_xy :: proc "contextless" (slot: runa.Atlas_Slot, at: [2]f32, k: [2]f32) -> [4]f32 {
+	return {at.x + slot.bearing.x * k.x, at.y + slot.bearing.y * k.y, f32(slot.px_size.x) * k.x, f32(slot.px_size.y) * k.y}
 }
 
 // slot_uv_scaled is a slot's place on its page for a bitmap drawn larger than
@@ -341,7 +369,7 @@ slot_uv_scaled :: proc "contextless" (slot: runa.Atlas_Slot) -> [4]f32 {
 // of the line becomes a quad, so a rule runs unbroken under a whole phrase
 // rather than per glyph, and stops where the run does.
 @(private)
-typeset_rules :: proc(v: Draw_Typeset, ts: ^Typeset, li: int, s, k, baseline: f32, off: [2]f32, out: ^[dynamic]gpu.Cmd) {
+typeset_rules :: proc(v: Draw_Typeset, ts: ^Typeset, li: int, s, k, baseline: f32, off: [2]f32, shown: f32, pivot: [2]f32, out: ^[dynamic]gpu.Cmd) {
 	span := ts.spans[li]
 	for gi := span[0]; gi < span[0] + span[1]; {
 		run := ts.glyphs[gi].run
@@ -358,16 +386,24 @@ typeset_rules :: proc(v: Draw_Typeset, ts: ^Typeset, li: int, s, k, baseline: f3
 		w := max(math.round(r.size / 14 * k * s), 1) // the face's own is not exposed; a 14 px em gives a 1 px rule
 		ink := v.color
 		if r.ink.a > 0 do ink = r.ink
+		ink.a *= shown
 		ax0 := math.round((v.pos.x + (x0 - off.x) * k) * s)
 		ax1 := math.round((v.pos.x + (x1 - off.x) * k) * s)
-		if r.underline {
-			y := math.round(baseline + max(r.size * 0.12, 1) * k * s)
-			append(out, gpu.Quad{rect = {ax0, y, ax1 - ax0, w}, color = ink})
+		rule :: proc(dst: ^[dynamic]gpu.Cmd, a0, a1, top, thick: f32, col: Color, turn: f32, about: [2]f32) {
+			if turn == 0 {
+				append(dst, gpu.Quad{rect = {a0, top, a1 - a0, thick}, color = col})
+				return
+			}
+			// turned: a flat-ended line along the rule's middle, turned as the glyphs are
+			ends := [2][2]f32{{a0, top + thick / 2}, {a1, top + thick / 2}}
+			for &e in ends {
+				q := e - about
+				e = about + {q.x * math.cos(turn) - q.y * math.sin(turn), q.x * math.sin(turn) + q.y * math.cos(turn)}
+			}
+			append(dst, gpu.Line{a = ends[0], b = ends[1], width = thick, color = col, flat = true})
 		}
-		if r.strike {
-			y := math.round(baseline - r.size * 0.26 * k * s)
-			append(out, gpu.Quad{rect = {ax0, y, ax1 - ax0, w}, color = ink})
-		}
+		if r.underline do rule(out, ax0, ax1, math.round(baseline + max(r.size * 0.12, 1) * k * s), w, ink, v.angle, pivot)
+		if r.strike do rule(out, ax0, ax1, math.round(baseline - r.size * 0.26 * k * s), w, ink, v.angle, pivot)
 	}
 }
 

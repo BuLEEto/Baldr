@@ -155,7 +155,7 @@ Draw_Line      :: struct { a, b: [2]f32, width: f32, color: Color, flat: bool, s
 Draw_Image     :: struct { rect: Rect, img: ^Image, radius: f32, color: Color, fit: Image_Fit, id, version: u64, size: [2]int, square: Corners, source: Rect, pixels: Pixels, pixel_grid: bool } // an app-owned picture, uploaded on first draw; color tints, alpha fades; source: the part of it shown, in its pixels ({}: all); pixels: how it is sampled where magnified
 Draw_Canvas    :: struct { rect: Rect, page: u32, size: [2]int, radius: f32, square: Corners, color: Color, fit: Image_Fit, source: Rect, pixels: Pixels, pixel_grid: bool } // a canvas's texture (canvas.odin); color tints, alpha fades
 Draw_Theme_Icon :: struct { rect: Rect, name, dir: string, color: Color, fallback: Icon } // an icon theme's icon (name and dir alias the node's), drawn once loaded; color tints one the desktop may recolour, its alpha fades any; fallback: the Lucide icon drawn when nothing provides it
-Draw_Typeset   :: struct { pos: [2]f32, ts: ^Typeset, first, count: int, color: Color, scale: f32 } // lines [first, first+count) of a Typeset the app owns and keeps alive, its first line's top-left at `pos`; a run whose `ink` has no alpha is drawn in `color`; `scale` (0 or 1: as laid out) multiplies the laid-out geometry, since a Typeset's glyphs are placed and cannot be moved after the fact
+Draw_Typeset   :: struct { pos: [2]f32, ts: ^Typeset, first, count: int, color: Color, scale: f32, fade: f32, angle: f32 } // lines [first, first+count) of a Typeset the app owns and keeps alive, its first line's top-left at `pos`; a run whose `ink` has no alpha is drawn in `color`; `scale` (0 or 1: as laid out) multiplies the laid-out geometry, since a Typeset's glyphs are placed and cannot be moved after the fact; `fade` (0: shown) takes every ink down by that much, a run's own too; `angle` turns it about `pos` (radians, clockwise on screen)
 Draw_Clip_Push :: struct { rect: Rect }
 Draw_Clip_Pop  :: struct {}
 Draw_Glow_Push :: struct { glow: Glow } // the text and icons that follow, until the matching pop, get this glow behind them (zero: none); text on Clear glass
@@ -857,6 +857,10 @@ faded :: proc(c: Draw_Cmd, k: f32) -> Draw_Cmd {
 	case Draw_Cells:
 		s := v
 		s.alpha *= k
+		return s
+	case Draw_Typeset:
+		s := v
+		s.fade = 1 - (1 - s.fade) * k
 		return s
 	}
 	return c

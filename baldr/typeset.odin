@@ -36,6 +36,13 @@ import "baldr:third_party/runa/linebreak"
 // TYPESET_MAX_SIZE is the largest em typeset takes, in pixels.
 TYPESET_MAX_SIZE :: 20000
 
+// The narrowest a run's letters may be squeezed (`Typeset_Run.stretch`): 1%,
+// as in Word.
+TYPESET_MIN_STRETCH :: f32(0.01)
+
+// The widest a run's letters may be stretched: 600%, as in Word.
+TYPESET_MAX_STRETCH :: f32(6)
+
 // COLOR_GLYPH_MAX_PX: a colour glyph is rasterised at most this big and
 // scaled up beyond it (an emoji at 3000 px would need a 36 MB bitmap).
 @(private)
@@ -185,6 +192,7 @@ Typeset_Run :: struct {
 	no_ligatures: bool,  // "fi" stays two letters, and the face's contextual alternates (`calt`) are off too; joins a script cannot do without stay
 	shift:       f32,    // the baseline moves up by this many pixels: a superscript is positive, a subscript negative
 	tracking:    f32,    // thousandths of an em; 0 takes the style's
+	stretch:     f32,    // its letters this many times as wide as the face draws them, no taller: 0.8 squeezed, 1.5 stretched (0 and 1: as they are); their advances with them, tracking not
 	ink:         Color,  // what to draw it in; a zero alpha takes the colour the draw call was given
 	underline:   bool,
 	strike:      bool,
@@ -334,6 +342,7 @@ Typeset_Plan :: struct {
 	descent:  f32, // pixels below it, positive
 	natural:  f32, // the face's own baseline-to-baseline, in pixels
 	shift:    f32, // the run's baseline shift
+	stretch:  f32, // its letters' width, as a multiple of the face's (typeset_stretch)
 	feats:    [5]runa.Feature_Setting, // the OpenType features this run sets by tag: `smcp`, `kern` and runa.NO_LIGATURES' three
 	nfeat:    int,                     // how many of them: `feats[:nfeat]` is what the shaper is given
 }
@@ -360,14 +369,23 @@ typeset_runs :: proc(text: string, style: Typeset_Style, allocator: runtime.Allo
 		if !(f.size > 0) do f.size = style.size
 		if f.weight <= 0 do f.weight = weight
 		if f.tracking == 0 do f.tracking = style.tracking
+		f.stretch = typeset_stretch(f.stretch)
 		append(&out, f)
 		at = end
 	}
 	if at < len(text) || len(out) == 0 {
 		append(&out, Typeset_Run{end = len(text), family = style.family, size = style.size,
-			weight = weight, italic = style.italic, tracking = style.tracking})
+			weight = weight, italic = style.italic, tracking = style.tracking, stretch = 1})
 	}
 	return out[:]
+}
+
+// typeset_stretch is a run's stretch as it is set: 0 (unset) and anything
+// that is not a number are 1, the rest kept within Word's range.
+@(private)
+typeset_stretch :: proc(s: f32) -> f32 {
+	if !(s > 0) do return 1
+	return clamp(s, TYPESET_MIN_STRETCH, TYPESET_MAX_STRETCH)
 }
 
 // typeset_more is `xs` with one more on the end, in `allocator`.
@@ -395,7 +413,7 @@ typeset_shape_into :: proc(te: ^Text_Engine, s: string, base: int, run: i32, pl:
 		typeset_unreorder(gs)
 		for g in gs {
 			append(out, Typeset_Shaped{
-				font = g.font, id = g.glyph_id, adv = g.x_advance, xoff = g.x_offset, yoff = g.y_offset,
+				font = g.font, id = g.glyph_id, adv = g.x_advance * pl.stretch, xoff = g.x_offset * pl.stretch, yoff = g.y_offset,
 				start = base + int(g.cluster), end = base + len(s), run = run,
 			})
 		}
@@ -434,6 +452,7 @@ typeset_plan :: proc(te: ^Text_Engine, r: Typeset_Run) -> (p: Typeset_Plan, ok: 
 	p.ascent, p.descent = f.ascent * k, -f.descent * k
 	p.natural = (f.ascent - f.descent + f.line_gap) * k
 	p.tracking = r.tracking * r.size / 1000
+	p.stretch = typeset_stretch(r.stretch)
 	p.stack = {f, te.fonts[.Italic] if r.italic else te.fonts[.UI], te.fonts[.Emoji]}
 	// Small capitals are the face's own glyphs or they are nothing: runa
 	// applies `smcp` where the font carries it and ignores the tag where it
@@ -754,8 +773,9 @@ typeset_paragraph :: proc(te: ^Text_Engine, text: string, para: [2]int, runs: []
 					})
 					continue
 				}
+				st := plans[ri].stretch
 				append(shaped, Typeset_Shaped{
-					font = g.font, id = g.glyph_id, adv = g.x_advance, xoff = g.x_offset, yoff = g.y_offset,
+					font = g.font, id = g.glyph_id, adv = g.x_advance * st, xoff = g.x_offset * st, yoff = g.y_offset,
 					start = c, level = g.level, run = i32(ri), obj = -1,
 					hang = typeset_hangs(r), space = r == ' ' || r == 0xA0 || r == 0x3000,
 					tab = r == '\t', ctrl = r < 0x20 || r == 0x7F, soft = r == 0xAD,
@@ -797,7 +817,7 @@ typeset_paragraph :: proc(te: ^Text_Engine, text: string, para: [2]int, runs: []
 		hg := runa.font_lookup_glyph(f, '-')
 		if hg == 0 do continue // a face with no hyphen: the break stands, nothing is drawn
 		g.font, g.id = f, hg
-		g.hyph_adv = f32(runa.font_glyph_advance(f, hg)) * pl.size / f32(f.units_per_em)
+		g.hyph_adv = f32(runa.font_glyph_advance(f, hg)) * pl.size / f32(f.units_per_em) * pl.stretch
 	}
 	// How much of a character may sit outside the margin, now that advances
 	// are final. A soft hyphen is measured at the width it has when drawn,
