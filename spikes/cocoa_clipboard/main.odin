@@ -9,7 +9,7 @@ package main
 // use. So this sets it, reads it back, and prints what it got — run it, then
 // paste into TextEdit to see the same text arrive somewhere else.
 //
-//   tools/mac-sync.sh run './build.sh spike cocoa_clipboard run'
+//   ./build.sh spike cocoa_clipboard run      (on a Mac)
 //
 // It takes no window and opens nothing.
 

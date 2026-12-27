@@ -10,8 +10,11 @@ out/
 # local review notes
 STATUS.local.md
 
-# per-machine notes (compositor tools, build boxes)
+# per-machine notes and scripts (compositor tools, build boxes)
 CLAUDE.local.md
+tools/mac-sync.sh
+tools/win-sync.sh
+tools/win/
 
 # Notes on apps built with Baldr: they quote other people's products.
 docs/local/

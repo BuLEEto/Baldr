@@ -15,7 +15,7 @@ package main
 //     runtime path is how a canvas's own shader would work.)
 //   - what does nextDrawable cost, and does it block?
 //
-// Run: build with tools/mac-sync.sh, launch the .app bundle, screenshot it.
+// Run: build it on a Mac, launch the .app bundle, screenshot it.
 
 import CA "vendor:darwin/QuartzCore"
 import MTL "vendor:darwin/Metal"

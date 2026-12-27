@@ -117,14 +117,14 @@ case "${1:-}" in
     if [ "$(uname)" != Linux ]; then
       exit 0
     fi
-    # BALDR_TESTS: the backend's own tests only run under tools/win-sync.sh,
-    # so this is the one pass that reads them with the vet flags on.
+    # BALDR_TESTS: the backend's own tests only run on Windows, so this is
+    # the one pass here that reads them with the vet flags on.
     if [ -n "$(ls "$HERE/platform/win32"/*.odin 2>/dev/null)" ]; then
       win_check "$HERE/platform/win32" $COLL -no-entry-point -target:windows_amd64 -define:BALDR_TESTS=true -vet -vet-style -vet-semicolon -vet-packages:win32 -out:"$OUT/win32_cross.obj" || exit 1
     fi
     # audio's Windows path is the real WASAPI backend, and its tests are what
     # hold the playback arithmetic. BALDR_TESTS reads them here too, or a
-    # rename in the backend breaks them unseen until win-sync runs.
+    # rename in the backend breaks them unseen until a Windows run.
     win_check "$HERE/audio" $COLL -no-entry-point -target:windows_amd64 -define:BALDR_TESTS=true -vet -vet-style -vet-semicolon -vet-packages:audio -out:"$OUT/audio_cross.obj" || exit 1
     win_check "$HERE/baldr" $COLL -no-entry-point -target:windows_amd64 -define:BALDR_TESTS=true -vet-packages:baldr -out:"$OUT/baldr_cross.obj" || exit 1
     # And the macOS target. The Metal backend's files are darwin-only, so a

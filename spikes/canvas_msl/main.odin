@@ -7,7 +7,7 @@
 // (which needs the full Metal toolchain, not just the command line tools).
 // No window, no surface, no frame — a device and a string.
 //
-//   tools/mac-sync.sh run ./build.sh spike canvas_msl run
+//   ./build.sh spike canvas_msl run      (on a Mac)
 package main
 
 import "core:fmt"

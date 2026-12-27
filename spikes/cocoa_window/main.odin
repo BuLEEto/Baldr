@@ -24,7 +24,7 @@ package main
 // app must render from a timer instead. If AppKit's live resize does the
 // same, the backend needs the same answer.
 //
-// Run: build with tools/mac-sync.sh, then launch the .app bundle (`open` on
+// Run: build it on a Mac, then launch the .app bundle (`open` on
 // a bundle, not the bare binary). It exits on its own after BUDGET seconds
 // so an ssh session never hangs.
 

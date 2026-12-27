@@ -85,7 +85,7 @@ macOS `spikes/ca_probe` prints the raw `OSStatus` so that the right answer
 cannot be confused with a wrong binding (`AudioQueueNewInput` succeeds;
 `AudioQueueStart` returns `kAudioQueueErr_InvalidDevice`), and on Windows
 the render thread's bookkeeping is unit-tested in
-`audio/wasapi_test_windows.odin`, which `tools/win-sync.sh test` runs.
+`audio/wasapi_test_windows.odin`, which CI's Windows job runs.
 
 **This is a job, not just a limitation.** The run to do on the first Mac or
 Windows desktop with both halves present is
@@ -242,7 +242,7 @@ block half played is still counted, so the number is high by at most one
 block. That bookkeeping is the one part of this backend that needs no
 device, and since no build box has a render endpoint it is where the
 testing goes: nine tests in `audio/wasapi_test_windows.odin`, run by
-`tools/win-sync.sh test`. The per-pass decision is a pure `wa_plan`, so the
+CI's Windows job. The per-pass decision is a pure `wa_plan`, so the
 last of them plays a whole clip out against a simulated device and asserts
 what an app actually depends on — the count is never zero while there is
 audio left, and reaches exactly zero within a buffer of the end. A chat app

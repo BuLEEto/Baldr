@@ -29,7 +29,7 @@ Local (Linux) — keeps the tree buildable; every file is `#+build windows`:
 
 ```bash
 odin check spikes/win32_triangle -collection:baldr=. -target:windows_amd64 -vet -strict-style
-tools/win-sync.sh            # tar the repo over ssh into C:\baldr (excludes .git, build)
+# then copy the tree (without .git and build/) to C:\baldr on the Windows machine
 ```
 
 Remote build + run in the SSH session (session 0; see "Session 0" below):
@@ -42,7 +42,7 @@ ssh -o BatchMode=yes win-build 'C:\baldr\build\win32_triangle.exe --seconds 3 --
 Remote run on the *interactive desktop* (session 1) with a screenshot — a
 scheduled task with `-LogonType Interactive`, driven by
 `tools/run_spike.ps1` (all helper scripts live in `spikes/win32_triangle/tools/`
-and arrive on the box with `win-sync.sh`; they need nothing but PowerShell 5):
+and arrive on the box with the tree; they need nothing but PowerShell 5):
 
 ```bash
 # plain 4 s run, screenshot 1.8 s in
