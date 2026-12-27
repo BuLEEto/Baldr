@@ -140,23 +140,29 @@ v_dragging_entered :: proc "c" (self: ObjC.id, cmd: ObjC.SEL, sender: ObjC.id) -
 	own = c.drag_out.live
 
 	if c.debug_files do fmt.eprintfln("baldr/cocoa: drag entered surface %v offering %v", s.id, c.drag_in.mimes[:])
-	pos := drag_point(self, sender)
-	append(&c.queue, platform.Ev_Drag_Enter{
-		surface = s.id, pos = pos, mimes = c.drag_in.mimes[:], own = own,
+	ev := platform.Event(platform.Ev_Drag_Enter{
+		surface = s.id, pos = drag_point(self, sender), mimes = c.drag_in.mimes[:], own = own,
 	})
+	if own do return own_drag_carry(c, ev)
+	append(&c.queue, ev)
 	b_wake(&c.backend)
-	if own do return own_drag_op(c, s, pos)
 	return DRAG_OP_NONE // nothing is accepted until the toolkit has seen it
 }
 
-// own_drag_op answers for a drag this process started. AppKit carries it
-// with the pump inside sendEvent until it is let go, so the toolkit never
-// sees the motion in time to answer; it is asked here instead.
+// own_drag_carry hands the toolkit a drag this process started, as it moves.
+// AppKit carries it with the pump inside sendEvent until it is let go, so
+// the loop gets no turn: the toolkit handles it here and draws what it
+// changed (a strip parting under it). Inside a turn it is queued instead.
 @(private = "file")
-own_drag_op :: proc(c: ^Cocoa, s: ^Surface, pos: [2]f32) -> NS.UInteger {
+own_drag_carry :: proc(c: ^Cocoa, ev: platform.Event) -> NS.UInteger {
 	b := &c.backend
-	if b.drag_takes_callback == nil do return DRAG_OP_NONE
-	return DRAG_OP_MOVE if b.drag_takes_callback(b.drag_takes_user, s.id, pos) else DRAG_OP_NONE
+	handled, takes := false, false
+	if b.drag_carry_callback != nil do handled, takes = b.drag_carry_callback(b.drag_carry_user, ev)
+	if !handled {
+		append(&c.queue, ev)
+		b_wake(b)
+	}
+	return DRAG_OP_MOVE if takes else DRAG_OP_NONE
 }
 
 @(private)
@@ -165,10 +171,10 @@ v_dragging_updated :: proc "c" (self: ObjC.id, cmd: ObjC.SEL, sender: ObjC.id) -
 	if s == nil do return DRAG_OP_NONE
 	c := s.cocoa
 	context = c.ctx
-	pos := drag_point(self, sender)
-	append(&c.queue, platform.Ev_Drag_Motion{surface = s.id, pos = pos})
+	ev := platform.Event(platform.Ev_Drag_Motion{surface = s.id, pos = drag_point(self, sender)})
+	if c.drag_out.live do return own_drag_carry(c, ev)
+	append(&c.queue, ev)
 	b_wake(&c.backend)
-	if c.drag_out.live do return own_drag_op(c, s, pos)
 	return DRAG_OP_COPY if c.drag_in.accept else DRAG_OP_NONE
 }
 
@@ -178,9 +184,14 @@ v_dragging_exited :: proc "c" (self: ObjC.id, cmd: ObjC.SEL, sender: ObjC.id) {
 	if s == nil do return
 	c := s.cocoa
 	context = c.ctx
-	append(&c.queue, platform.Ev_Drag_Leave{surface = s.id})
+	ev := platform.Event(platform.Ev_Drag_Leave{surface = s.id})
+	if c.drag_out.live {
+		own_drag_carry(c, ev)
+	} else {
+		append(&c.queue, ev)
+		b_wake(&c.backend)
+	}
 	drag_in_clear(c)
-	b_wake(&c.backend)
 }
 
 @(private)

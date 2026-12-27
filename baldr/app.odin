@@ -1057,14 +1057,69 @@ drag_source_ctx :: proc(rt: ^Runtime($State, $Msg)) -> ^Surface_Ctx(Msg) {
 	return nil
 }
 
-// own_drag_takes answers Backend.drag_takes_callback: the window `s` asked
-// about the drag one of ours has out, from inside a carry that leaves the
-// event loop no turn. A popup's points are its own, so it takes nothing.
+// drag_event handles a drag coming over one of the app's windows, moving
+// on it or leaving it: from the loop, or from inside a carry (own_drag_carry).
 @(private)
-own_drag_takes :: proc(rt: ^Runtime($State, $Msg), s: platform.Surface, pos: [2]f32) -> bool {
-	c, from := ctx_for(rt, s), drag_source_ctx(rt)
-	if c == nil || from == nil || c.surf != s do return false
-	return drag_carried_takes(&c.ui, &from.ui, pos)
+drag_event :: proc(rt: ^Runtime($State, $Msg), ev: platform.Event) {
+	#partial switch e in ev {
+	case platform.Ev_Drag_Enter:
+		c := ctx_for(rt, e.surface)
+		if c == nil do return
+		hide_drag_over(c, e.surface) // a hidden bar shows for a drag as it does for the pointer
+		has_files := false
+		for m in e.mimes do if m == MIME_URI_LIST do has_files = true
+		from := drag_source_ctx(rt) if e.own else nil
+		if from != nil && from != c { // another of our windows' drag: taken as that drag
+			if drag_sibling_enter(&c.ui, &from.ui, e.pos) do c.needs_frame = true
+		} else if drag_ext_enter(&c.ui, e.pos, has_files) {
+			c.needs_frame = true
+		}
+	case platform.Ev_Drag_Motion:
+		c := ctx_for(rt, e.surface)
+		if c == nil do return
+		if drag_ext_motion(&c.ui, e.pos) do c.needs_frame = true
+	case platform.Ev_Drag_Leave:
+		c := ctx_for(rt, e.surface)
+		if c == nil do return
+		hide_drag_left(c, e.surface, clock_ms(&c.fc))
+		if drag_ext_leave(&c.ui) do c.needs_frame = true
+	}
+}
+
+// own_drag_carry answers Backend.drag_carry_callback: a drag of ours that the
+// platform carries while the loop waits in pump, and gives no turn until it
+// is let go. The event is handled as a turn would handle it, and each window
+// it changed, or that is still animating, is drawn here. Inside a turn it is
+// only answered, and the backend queues it. A popup's points are its own, so
+// it takes nothing.
+@(private)
+own_drag_carry :: proc(rt: ^Runtime($State, $Msg), ev: platform.Event) -> (handled, takes: bool) {
+	s: platform.Surface
+	pos: [2]f32
+	asks := true
+	#partial switch e in ev {
+	case platform.Ev_Drag_Enter:  s, pos = e.surface, e.pos
+	case platform.Ev_Drag_Motion: s, pos = e.surface, e.pos
+	case platform.Ev_Drag_Leave:  s, asks = e.surface, false
+	case: return
+	}
+	if rt.pumping {
+		runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
+		rt.pumping = false // anything that comes back in from here is queued
+		drag_event(rt, ev)
+		for c in rt.ctxs do if c.needs_frame || c.ui.tree.anim_active {
+			c.fc.frame_requested = false // drawn here: an ask still on its way only adds a frame
+			do_frame(&c.fc)
+			c.needs_frame = false
+		}
+		rt.pumping = true
+		handled = true
+	}
+	if asks {
+		c, from := ctx_for(rt, s), drag_source_ctx(rt)
+		if c != nil && from != nil && c.surf == s do takes = drag_carried_takes(&c.ui, &from.ui, pos)
+	}
+	return
 }
 
 @(private)
@@ -1536,6 +1591,7 @@ Runtime :: struct($State, $Msg: typeid) {
 	gpu_retry_ms:  f64, // when the device may be asked for again after a reset (gpu_reset.odin)
 	rehearse_ms:   f64, // BALDR_SIMULATE_GPU_RESET: when to pretend the device has gone (0: never)
 	rehearse_every: f64, // …and how often after that (0: once)
+	pumping:       bool, // waiting in backend.pump: a carried drag may be handled from there (own_drag_carry)
 	titlebar:      Chrome_Prefs, // the desktop's choices for a title bar the app draws (widget_chrome.odin)
 	locale:        Locale, // the desktop's, applied to every surface
 	ctxs:          [dynamic]^Surface_Ctx(Msg),
@@ -2588,10 +2644,10 @@ run :: proc(app: App($State, $Msg)) -> Error {
 	workspaces_take(backend)
 	backend.redraw_callback = modal_redraw
 	backend.redraw_user = &rt.frames
-	backend.drag_takes_callback = proc(user: rawptr, s: platform.Surface, pos: [2]f32) -> bool {
-		return own_drag_takes((^Runtime(State, Msg))(user), s, pos)
+	backend.drag_carry_callback = proc(user: rawptr, ev: platform.Event) -> (bool, bool) {
+		return own_drag_carry((^Runtime(State, Msg))(user), ev)
 	}
-	backend.drag_takes_user = &rt
+	backend.drag_carry_user = &rt
 
 	if app.init != nil do rt.state = app.init()
 	defer {
@@ -2651,7 +2707,9 @@ run :: proc(app: App($State, $Msg)) -> Error {
 			t := i32(max(rt.rehearse_ms - clock_now(&rt), 0))
 			timeout = t if timeout < 0 else min(timeout, t)
 		}
+		rt.pumping = true
 		events := backend.pump(backend, timeout)
+		rt.pumping = false
 		mailbox_drain(&rt.mailbox, &rt.jobs, &rt.msgs) // what the workers posted while we slept
 		gpu_reset_rehearsal(&rt, clock_now(&rt)) // BALDR_SIMULATE_GPU_RESET, for an app checking its own App.gpu_reset
 		if !gpu_recover_step(&rt, clock_now(&rt)) do return .Gpu // the card never came back: exit for a supervisor to restart us
@@ -2836,27 +2894,8 @@ run :: proc(app: App($State, $Msg)) -> Error {
 				hide_pointer_left(c, e.surface, clock_ms(&c.fc))
 				if drag_leave_window(&c.ui) do c.needs_frame = true // a file drag goes on outside, through the compositor
 				if pointer_leave(&c.ui) do c.needs_frame = true
-			case platform.Ev_Drag_Enter:
-				c := ctx_for(&rt, e.surface)
-				if c == nil do continue
-				hide_drag_over(c, e.surface) // a hidden bar shows for a drag as it does for the pointer
-				has_files := false
-				for m in e.mimes do if m == MIME_URI_LIST do has_files = true
-				from := drag_source_ctx(&rt) if e.own else nil
-				if from != nil && from != c { // another of our windows' drag: taken as that drag
-					if drag_sibling_enter(&c.ui, &from.ui, e.pos) do c.needs_frame = true
-				} else if drag_ext_enter(&c.ui, e.pos, has_files) {
-					c.needs_frame = true
-				}
-			case platform.Ev_Drag_Motion:
-				c := ctx_for(&rt, e.surface)
-				if c == nil do continue
-				if drag_ext_motion(&c.ui, e.pos) do c.needs_frame = true
-			case platform.Ev_Drag_Leave:
-				c := ctx_for(&rt, e.surface)
-				if c == nil do continue
-				hide_drag_left(c, e.surface, clock_ms(&c.fc))
-				if drag_ext_leave(&c.ui) do c.needs_frame = true
+			case platform.Ev_Drag_Enter, platform.Ev_Drag_Motion, platform.Ev_Drag_Leave:
+				drag_event(&rt, ev)
 			case platform.Ev_Drag_Drop:
 				c := ctx_for(&rt, e.surface)
 				if c == nil do continue

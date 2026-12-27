@@ -1195,10 +1195,13 @@ Backend :: struct {
 	redraw_callback: proc(user: rawptr, s: Surface),
 	redraw_user:     rawptr,
 	// Set by the toolkit, called by the backend ONLY while the platform
-	// carries a drag of this app's own with the pump swallowed (macOS):
-	// whether a drop at `pos` on `s` would be taken. Reads, changes nothing.
-	drag_takes_callback: proc(user: rawptr, s: Surface, pos: [2]f32) -> bool,
-	drag_takes_user:     rawptr,
+	// carries a drag of this app's own with the pump swallowed (macOS), with
+	// an Ev_Drag_Enter, _Motion or _Leave: the toolkit handles it there and
+	// draws what it changed, since no turn comes until the drag is let go.
+	// `handled` false means the toolkit was not waiting in pump: queue the
+	// event as usual. `takes`: whether a drop where it is would be taken.
+	drag_carry_callback: proc(user: rawptr, ev: Event) -> (handled, takes: bool),
+	drag_carry_user:     rawptr,
 
 	system_theme:  proc(b: ^Backend) -> Ev_Theme,
 	// open_url hands `url` to the desktop's own handler — the browser, the

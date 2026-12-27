@@ -2,6 +2,7 @@ package baldr
 
 @(require) import "base:runtime"
 @(require) import "core:testing"
+@(require) import "baldr:platform"
 
 // Test files are part of the package, so everything that imports Baldr
 // type-checks them too; behind this `when` an app does not pay for them.
@@ -454,6 +455,46 @@ a_carried_tab_is_answered_from_the_last_layout :: proc(t: ^testing.T) {
 	testing.expect(t, drag_carried_takes(&b, &a, middle_of(&b, other)), "a tab of another window")
 	testing.expect(t, !drag_carried_takes(&b, &a, {390, 290}), "not that window's empty space")
 	testing.expect(t, a.drag.target == target && len(fa.accepts) == accepted && len(fb.accepts) == 0 && !b.drag.active, "and nothing changed")
+}
+
+// While the platform carries a drag of ours with the loop waiting in pump,
+// each event is handled where it arrives: back over its own strip the tabs
+// part at once, and leaving puts them back. Inside a turn it is answered and
+// left for the queue, with nothing changed.
+@(test)
+a_carried_tab_parts_its_strip_from_inside_the_carry :: proc(t: ^testing.T) {
+	rt: Runtime(int, Dnd_Ext_Tab_Msg)
+	defer delete(rt.ctxs)
+	c := new(Surface_Ctx(Dnd_Ext_Tab_Msg))
+	defer free(c)
+	fake: Fake_Dnd
+	defer delete(fake.accepts)
+	tabs_open(&c.ui, &fake, 1)
+	defer ui_destroy(&c.ui)
+	c.surf = 1
+	append(&rt.ctxs, c)
+	tab, next := tabs_window(&c.ui, 1)
+	carried_out(&c.ui, tab)
+	testing.expect(t, c.ui.drag.compositor, "fixture: it left the window")
+	after := middle_of(&c.ui, next) + {30, 0}
+
+	handled, takes := own_drag_carry(&rt, platform.Ev_Drag_Enter{surface = 1, pos = after, own = true})
+	testing.expect(t, !handled && takes, "inside a turn: answered, and left for the queue")
+	testing.expect(t, !c.ui.drag.previewing && node_get(&c.ui.tree, tab).next == next, "…with nothing changed")
+
+	rt.pumping = true
+	handled, takes = own_drag_carry(&rt, platform.Ev_Drag_Enter{surface = 1, pos = after, own = true})
+	testing.expect(t, handled && takes, "waiting in pump: handled there")
+	handled, takes = own_drag_carry(&rt, platform.Ev_Drag_Motion{surface = 1, pos = after + {5, 0}})
+	testing.expect(t, handled && takes)
+	testing.expect(t, c.ui.drag.previewing && node_get(&c.ui.tree, next).next == tab, "the strip parted: the tab shows after its neighbour")
+	testing.expect(t, rt.pumping, "and the loop is still waiting")
+
+	handled, takes = own_drag_carry(&rt, platform.Ev_Drag_Leave{surface = 1})
+	testing.expect(t, handled && !takes)
+	testing.expect(t, !c.ui.drag.previewing && node_get(&c.ui.tree, tab).next == next, "out again, the tab is back in its place")
+	testing.expect(t, c.ui.drag.active, "…and still carried")
+	drag_ext_end(&c.ui, false)
 }
 
 // Without leaves_window a drag with no files stays in the window, released

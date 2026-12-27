@@ -122,6 +122,10 @@ version may break the API; every break is listed here.
   system carried it. It lands where a drop there would: its own strip, or
   another window's.
 - On macOS a closed window stayed on the screen, transparent.
+- On macOS a tab carried back over its own strip, or onto another window's,
+  showed nothing of where it would land until it was let go. The strip now
+  parts for it, or shows the line, as it does while the tab is still inside its
+  window.
 - Escape with a tooltip showing puts the tip away and goes on to whatever else
   wants it: a dialog, a find bar, the window's own Escape. It took a press of its
   own.
