@@ -4386,7 +4386,7 @@ segmented :: proc(ui: ^Ui($Msg), selected: int, labels: []string, on_change: Han
 	width: f32 = 0, flex: f32 = 0, disabled := false, tag: u64 = 0, key: u64 = 0, loc := #caller_location) -> Node
 ```
 
-segmented is a pill row of segments, one picked. It sizes to its labels; give it a `width` (or `flex` in a row) to spread the segments across it: equal while each fits an equal share; else the ones that need more keep their width and the rest share what is left alike; then their padding tightens alike; only then are the widest labels cut to one width, ending in "…" (the whole label stays the segment's name). `icons`, one per segment (.None to skip one), go before the labels in the labels' colour (a power mode's leaf, gauge and bolt).
+segmented is a pill row of segments, one picked. It sizes to its labels; give it a `width` (or `flex` in a row) to spread the segments across it: equal while each fits an equal share; else the ones that need more keep their width and the rest share what is left alike; then their padding tightens alike; only then are the widest labels cut to one width, ending in "…" (the whole label stays the segment's name). `icons`, one per segment (.None to skip one), go before the labels in the labels' colour (a power mode's leaf, gauge and bolt). A `selected` outside the segments (-1) picks none and shows no pill: several things chosen that differ.
 
 ### `choice_key`
 
@@ -7436,6 +7436,7 @@ Anim_Prop :: enum u8 {
 	Progress,    // a button's progress value, eased as it changes (button_options)
 	Progress_On, // 0..1 that bar grown in
 	Progress_Spin, // 0..1 a button's busy progress going round (a ring) or along (a bar), looping
+	Pick,        // 0..1 a segmented control's pill shown: it fades while nothing is picked
 }
 ```
 

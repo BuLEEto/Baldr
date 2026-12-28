@@ -30,6 +30,7 @@ Anim_Prop :: enum u8 {
 	Progress,    // a button's progress value, eased as it changes (button_options)
 	Progress_On, // 0..1 that bar grown in
 	Progress_Spin, // 0..1 a button's busy progress going round (a ring) or along (a bar), looping
+	Pick,        // 0..1 a segmented control's pill shown: it fades while nothing is picked
 }
 
 // Easing curves. Ease_Out for state and most motion, Ease_In_Out for

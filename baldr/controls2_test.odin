@@ -141,6 +141,114 @@ segmented_control_pill_glides_to_the_pick :: proc(t: ^testing.T) {
 	testing.expectf(t, abs(pill_x(&ui, items[:]) - x2) < 0.5, "settled under the third: %g want %g", pill_x(&ui, items[:]), x2)
 }
 
+// c2_pill finds a segmented control's pill: its rect and how strongly it is drawn.
+@(private = "file")
+c2_pill :: proc(ui: ^Ui(C2_Msg), items: []Node) -> (r: Rect, alpha: f32, found: bool) {
+	fill := segmented_look(&ui.tree.theme).selected_fill
+	h := node_get(&ui.tree, items[0]).abs.h
+	for _, l in ui.tree.layers do for c in l.cmds {
+		if d, ok := c.(Draw_Rect); ok && d.color.rgb == fill.rgb && d.color.a > 0 && abs(d.rect.h - h) < 0.5 && d.border_w == 0 do return d.rect, d.color.a / fill.a, true
+	}
+	return
+}
+
+// With nothing picked (several things chosen that differ) a segmented
+// control draws no pill. Picked from nothing, the pill fades in at the pick
+// rather than sliding from the first segment; let go to nothing, it fades
+// where it was.
+@(test)
+a_segmented_control_with_nothing_picked_shows_no_pill :: proc(t: ^testing.T) {
+	ui: Ui(C2_Msg)
+	ui_init(&ui)
+	defer ui_destroy(&ui)
+	ui.tree.theme.motion.reduce = false
+	labels := []string{"Top", "Middle", "Bottom"}
+	view :: proc(ui: ^Ui(C2_Msg), labels: []string, sel: int) -> Node {
+		set_viewport(&ui.tree, {400, 300})
+		begin_view(ui)
+		column(ui, padding = .lg, align = .Start)
+		g := segmented(ui, sel, labels, on_pick, label = "Align")
+		end(ui)
+		end_view(ui)
+		frame(&ui.tree, {400, 300})
+		return g
+	}
+	g := view(&ui, labels, -1)
+	ui_tick(&ui, 1000)
+	frame(&ui.tree, {400, 300})
+	items := ui.tree.choices[g].items
+	_, _, found := c2_pill(&ui, items[:])
+	testing.expect(t, !found, "no pill while nothing is picked")
+	for it in items do testing.expect(t, .Checked not_in node_get(&ui.tree, it).access.states, "none says it is picked")
+	testing.expect_value(t, node_get(&ui.tree, g).access.active, NODE_NONE)
+
+	view(&ui, labels, 2)
+	base := f64(ui.tree.theme.motion.base)
+	ui_tick(&ui, 1000 + base / 2)
+	frame(&ui.tree, {400, 300})
+	x2 := node_get(&ui.tree, items[2]).abs.x
+	r, a, f := c2_pill(&ui, items[:])
+	testing.expectf(t, f && abs(r.x - x2) < 0.5, "fading in at the pick, not sliding to it: %v want x %g", r, x2)
+	testing.expectf(t, a > 0.05 && a < 0.95, "half way it is half there: %g", a)
+	for i in 1 ..= 40 do ui_tick(&ui, 1000 + base + f64(i) * 16)
+	frame(&ui.tree, {400, 300})
+	r, a, f = c2_pill(&ui, items[:])
+	testing.expectf(t, f && abs(r.x - x2) < 0.5 && a > 0.99, "settled at the pick, whole: %v %g", r, a)
+	testing.expect_value(t, node_get(&ui.tree, g).access.active, items[2])
+
+	ui_tick(&ui, 3000)
+	view(&ui, labels, -1)
+	ui_tick(&ui, 3000 + base / 2)
+	frame(&ui.tree, {400, 300})
+	r, a, f = c2_pill(&ui, items[:])
+	testing.expectf(t, f && abs(r.x - x2) < 0.5 && a < 0.95, "fading where it was: %v %g", r, a)
+	for i in 1 ..= 40 do ui_tick(&ui, 3000 + base + f64(i) * 16)
+	frame(&ui.tree, {400, 300})
+	_, _, found = c2_pill(&ui, items[:])
+	testing.expect(t, !found, "gone once faded")
+	testing.expect_value(t, node_get(&ui.tree, g).access.active, NODE_NONE)
+}
+
+// With nothing picked, Right and Down go to the first and Left and Up to
+// the last, and the ring goes round the whole control, which has the keys.
+@(test)
+arrows_from_nothing_picked_go_to_an_end :: proc(t: ^testing.T) {
+	labels := []string{"None", "Bullets", "Numbers", "Steps"}
+	view :: proc(ui: ^Ui(C2_Msg), labels: []string, sel: int, seg: bool) -> Node {
+		set_viewport(&ui.tree, {500, 300})
+		begin_view(ui)
+		column(ui, padding = .lg, align = .Start)
+		g := segmented(ui, sel, labels, on_pick, label = "List") if seg else radio(ui, sel, labels, on_pick, label = "List")
+		end(ui)
+		end_view(ui)
+		frame(&ui.tree, {500, 300})
+		return g
+	}
+	for seg in ([]bool{true, false}) {
+		ui: Ui(C2_Msg)
+		ui_init(&ui)
+		defer ui_destroy(&ui)
+		g := view(&ui, labels, -1, seg)
+		set_focus(&ui.tree, g, true)
+		Step :: struct { key: Key, want: int }
+		steps := []Step{{.Right, 0}, {.Down, 0}, {.Left, 3}, {.Up, 3}}
+		for s in steps {
+			clear(&ui.msgs)
+			key_event(&ui, s.key, true, {})
+			testing.expectf(t, len(ui.msgs) == 1 && ui.msgs[0] == C2_Msg{kind = .Pick, i = s.want}, "%v from none (segmented %v): %v", s.key, seg, ui.msgs[:])
+		}
+		frame(&ui.tree, {500, 300})
+		gr := node_get(&ui.tree, g).abs
+		ring := false
+		for _, l in ui.tree.layers do for c in l.cmds {
+			if r, ok := c.(Draw_Rect); ok && r.border_w > 0 && r.border.rgb == ui.theme.color.focus_ring.rgb && r.border.a > 0 {
+				if abs(r.rect.x - (gr.x - 3)) < 0.5 && abs(r.rect.w - (gr.w + 6)) < 0.5 && abs(r.rect.h - (gr.h + 6)) < 0.5 do ring = true
+			}
+		}
+		testing.expectf(t, ring, "the ring goes round the whole control (segmented %v)", seg)
+	}
+}
+
 // progress reports its value and eases the fill to it; indeterminate is
 // Busy and keeps a band moving (still under reduce-motion). spinner is a
 // polite Busy status painting eight dots. badge is plain text on a tone.

@@ -62,7 +62,8 @@ radio :: proc(ui: ^Ui($Msg), selected: int, options: []string, on_change: Handle
 // tightens alike; only then are the widest labels cut to one width, ending
 // in "…" (the whole label stays the segment's name). `icons`, one per
 // segment (.None to skip one), go before the labels in the labels' colour
-// (a power mode's leaf, gauge and bolt).
+// (a power mode's leaf, gauge and bolt). A `selected` outside the segments
+// (-1) picks none and shows no pill: several things chosen that differ.
 segmented :: proc(ui: ^Ui($Msg), selected: int, labels: []string, on_change: Handler(Msg, int) = nil, icons: []Icon = nil, label: string = "",
 	width: f32 = 0, flex: f32 = 0, disabled := false, tag: u64 = 0, key: u64 = 0, loc := #caller_location) -> Node {
 	t := &ui.tree
@@ -217,6 +218,7 @@ choice_group :: proc(ui: ^Ui($Msg), selected, count: int, seg: bool, label: stri
 	set_disabled(t, n, disabled)
 	cs := &t.choices[n]
 	clear(&cs.items)
+	set_active_item(t, n, NODE_NONE) // the picked item names itself; with none picked a reader is told of none
 	if cs.selected != selected do mark_paint_dirty(t, n)
 	cs.selected, cs.count, cs.segmented = selected, count, seg
 	return n
@@ -249,9 +251,10 @@ choice_key :: proc(ui: ^Ui($Msg), key: Key, mods: Mods) -> bool {
 	cs, ok := t.choices[t.focus]
 	if !ok || cs.count == 0 || .Disabled in node_get(t, t.focus).flags do return false
 	next := cs.selected
+	picked := cs.selected >= 0 && cs.selected < cs.count
 	#partial switch key {
-	case .Down, .Right: next = (cs.selected + 1) % cs.count
-	case .Up, .Left:    next = (cs.selected - 1 + cs.count) % cs.count
+	case .Down, .Right: next = (cs.selected + 1) % cs.count if picked else 0 // from nothing picked, the first
+	case .Up, .Left:    next = (cs.selected - 1 + cs.count) % cs.count if picked else cs.count - 1 // or the last
 	case .Home:         next = 0
 	case .End:          next = cs.count - 1
 	case: return false
@@ -301,7 +304,21 @@ paint_choice_under :: proc(t: ^Tree, n: Node, d: ^Node_Data, l: ^Layer) {
 			append(&l.cmds, Draw_Rect{rect = {x0, d.abs.y, x1 - x0, d.abs.h}, radius = min(lk.radius, d.abs.h / 2), color = track})
 		}
 	}
-	k := anim_target(t, n, .Value, f32(clamp(cs.selected, 0, len(cs.items) - 1)), th.motion.base)
+	// With nothing picked the pill fades where it was; picked again from
+	// nothing it fades in at the pick rather than sliding from where it went.
+	picked := cs.selected >= 0 && cs.selected < len(cs.items)
+	st := anim_state(t, n)
+	was_gone := .Pick in st.engaged && st.tweens[.Pick].to == 0
+	shown := anim_target(t, n, .Pick, 1 if picked else 0, th.motion.base)
+	if picked && was_gone {
+		to := f32(cs.selected)
+		st = anim_state(t, n)
+		st.engaged += {.Value}
+		st.tweens[.Value] = {from = to, to = to}
+		st.value[.Value] = to
+	}
+	if shown <= 0.01 do return
+	k := anim_target(t, n, .Value, f32(cs.selected), th.motion.base) if picked else anim_value(t, n, .Value)
 	i0 := clamp(int(k), 0, len(cs.items) - 1)
 	i1 := clamp(i0 + 1, 0, len(cs.items) - 1)
 	f := clamp(k - f32(i0), 0, 1)
@@ -313,10 +330,10 @@ paint_choice_under :: proc(t: ^Tree, n: Node, d: ^Node_Data, l: ^Layer) {
 	if r.w <= 0 || r.h <= 0 do return
 	squeezed := r != whole
 	bg := lk.selected_fill
-	bg.a *= t.paint_opacity
+	bg.a *= t.paint_opacity * shown
 	sh := lk.selected_shadow
 	sc := sh.color
-	sc.a *= t.paint_opacity
+	sc.a *= t.paint_opacity * shown
 	if .Disabled in d.flags {
 		bg.a *= th.state.disabled_alpha
 		sc.a *= th.state.disabled_alpha
@@ -347,14 +364,27 @@ paint_choice_over :: proc(t: ^Tree, n: Node, d: ^Node_Data, l: ^Layer) {
 	cs, ok := t.choices[n]
 	if !ok || t.focus != n || !ring_shown(t) do return
 	focus_t := anim_target(t, n, .Focus, 1, t.theme.motion.fast)
-	if cs.selected < 0 || cs.selected >= len(cs.items) do return
-	id := node_get(t, cs.items[cs.selected])
-	if id == nil do return
 	ring := focus_ring_look(&t.theme)
 	col := ring.color
 	col.a *= focus_t * t.paint_opacity
+	o := ring.outset
+	if cs.selected < 0 || cs.selected >= len(cs.items) { // nothing picked: the ring goes round the whole control, which has the keys
+		r := d.abs
+		rad := d.style.radius
+		if cs.segmented && cs.hug && len(cs.items) > 0 { // a hugging track is only under its segments
+			first, last := node_get(t, cs.items[0]), node_get(t, cs.items[len(cs.items) - 1])
+			if first != nil && last != nil {
+				r.x = first.abs.x - d.layout.padding[3]
+				r.w = last.abs.x + last.abs.w + d.layout.padding[1] - r.x
+			}
+		}
+		if cs.segmented do rad = min(segmented_look(&t.theme).radius, r.h / 2)
+		append(&l.cmds, Draw_Rect{rect = {r.x - o, r.y - o, r.w + 2 * o, r.h + 2 * o}, radius = rad + o, border_w = ring.width, border = col})
+		return
+	}
+	id := node_get(t, cs.items[cs.selected])
+	if id == nil do return
 	rad := id.style.radius
 	if cs.segmented do rad = min(segmented_look(&t.theme).segment_radius, id.abs.h / 2)
-	o := ring.outset
 	append(&l.cmds, Draw_Rect{rect = {id.abs.x - o, id.abs.y - o, id.abs.w + 2 * o, id.abs.h + 2 * o}, radius = rad + o, border_w = ring.width, border = col})
 }

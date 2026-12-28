@@ -140,6 +140,13 @@ version may break the API; every break is listed here.
 - A node that stays on screen but draws less than it did repaints what it drew
   before. A comma hung past a page's margin stayed after the page was turned,
   until something else painted there.
+- A `segmented` with nothing picked (`selected` outside its segments) shows no
+  pill. It lit the first segment as if picked. Picked from nothing, the pill
+  fades in where it lands, and back to nothing it fades where it was. From
+  nothing, Right and Down pick the first and Left and Up the last, where Left
+  picked the one before last. A `radio` or `segmented` with nothing picked
+  shows the focus ring round the whole control, where it showed none, and a
+  screen reader is told of no picked item rather than the one picked before.
 - A popup closing with the keyboard on one of its items lets it go when nothing
   had it before, rather than leaving it on an item that is fading out.
 - A press on a scroll bar, one that closed a popover, and one on a split's
