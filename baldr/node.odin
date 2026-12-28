@@ -154,6 +154,7 @@ Node_Data :: struct {
 	rect:     Rect,       // parent-local, logical px (set by the parent's layout)
 	abs:      Rect,       // absolute, logical px (set by resolve_abs)
 	move_from: [2]f32,    // where the node was drawn before its last layout move, relative to abs (× the Move anim)
+	painted:  Rect,       // where paint last drew it, clipped: damaged once it draws elsewhere, less, or not at all (paint_left_behind)
 	cached_c: Constraints,// constraints received at the last layout
 	loc:      runtime.Source_Code_Location, // where the builder was called; used by every diagnostic
 	builder:  string,   // which builder made it ("button", "column"): part of its identity, so a key cannot hand one builder's node to another
@@ -671,7 +672,7 @@ node_detach :: proc(t: ^Tree, n: Node) {
 	if d.next != NODE_NONE { node_get(t, d.next).prev = d.prev } else { p.last = d.prev }
 	t.damage_off = popup_holds(t, n) // a popup's surface presents whole
 	damage_add(t, paint_bounds(d, focus_ring_look(&t.theme).overhang))
-	if st, ok := t.anims[n]; ok && st.painted.w > 0 do damage_add(t, st.painted) // where it was last drawn, if it moved as it painted
+	if d.painted.w > 0 do damage_add(t, d.painted) // where it was last drawn: it may have moved or shrunk since
 	t.damage_off = false
 	mark_layout_dirty(t, d.parent)
 	d.parent, d.prev, d.next = NODE_NONE, NODE_NONE, NODE_NONE

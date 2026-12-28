@@ -137,6 +137,9 @@ version may break the API; every break is listed here.
   altogether.
 - A `typeset_view`, and a run with an ink of its own in it, fades with what
   holds it. It stayed at full strength while a slide faded in under it.
+- A node that stays on screen but draws less than it did repaints what it drew
+  before. A comma hung past a page's margin stayed after the page was turned,
+  until something else painted there.
 - A popup closing with the keyboard on one of its items lets it go when nothing
   had it before, rather than leaving it on an item that is fading out.
 - A press on a scroll bar, one that closed a popover, and one on a split's

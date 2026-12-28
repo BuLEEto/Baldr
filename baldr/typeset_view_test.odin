@@ -328,6 +328,56 @@ a_typeset_view_reaches_past_its_box_for_its_ink :: proc(t: ^testing.T) {
 	testing.expect(t, b.x <= d.abs.x + 0.01 && b.y <= d.abs.y + 0.01, "and are not narrower on the other sides")
 }
 
+// A node that lives on drawing less than it did repaints what it drew
+// before: a stop hung past the margin is wiped when the page turns, whether
+// the node stays where it was or moves down under a picture, with nothing
+// around it changing size.
+@(test)
+a_hung_stop_is_wiped_when_the_node_draws_less :: proc(t: ^testing.T) {
+	te: Text_Engine; ui: Ui(TV_Msg)
+	tv_fixture(t, &te, &ui)
+	defer { ui_destroy(&ui); text_engine_destroy(&te) }
+
+	hung, ok0 := typeset(&ui.tree, "a sentence, and more.", Typeset_Style{size = 16, hanging_punctuation = true})
+	testing.expect(t, ok0, "typeset")
+	defer typeset_destroy(&hung)
+	next, ok1 := typeset(&ui.tree, "Next", Typeset_Style{size = 16, hanging_punctuation = true})
+	testing.expect(t, ok1, "typeset")
+	defer typeset_destroy(&next)
+
+	build :: proc(ui: ^Ui(TV_Msg), ts: ^Typeset, picture: f32) -> Node {
+		begin_view(ui)
+		row(ui, width = 360, height = 240, padding = .lg, align = .Start) // a page: its size does not change
+		column(ui) // as wide as the measure: what hangs is outside it too
+		if picture > 0 do box(ui, width = 120, height = picture, bg = {0.5, 0.5, 0.5, 1}, key = 2)
+		n := typeset_view(ui, ts, key = 1)
+		end(ui)
+		end(ui)
+		end_view(ui)
+		frame(&ui.tree, {400, 300})
+		return n
+	}
+	covered :: proc(rects: []Rect, r: Rect) -> bool {
+		for dr in rects do if dr.x <= r.x && dr.y <= r.y && dr.x + dr.w >= r.x + r.w && dr.y + dr.h >= r.y + r.h do return true
+		return false
+	}
+	reach: f32
+	for g in hung.glyphs do if !g.blank do reach = max(reach, g.x1)
+
+	for picture in ([]f32{0, 60}) {
+		n := build(&ui, &hung, 0)
+		take_damage(&ui.tree)
+		d := node_get(&ui.tree, n)
+		testing.expectf(t, reach > d.abs.w + 0.5, "fixture: the stop hangs past the box: %v against %v", reach, d.abs.w)
+		ink := Rect{d.abs.x + d.abs.w, d.abs.y, reach - d.abs.w, d.abs.h} // the part outside the box
+		n2 := build(&ui, &next, picture)
+		testing.expect_value(t, n2, n)
+		testing.expectf(t, covered(take_damage(&ui.tree), ink), "what hung outside the box is repainted (picture %v): %v", picture, ink)
+		build(&ui, &next, 0)
+		take_damage(&ui.tree)
+	}
+}
+
 // A dropped first letter descends three lines below the top of the page,
 // so a view that draws only the first line must still claim the room its
 // letter needs.

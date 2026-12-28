@@ -48,7 +48,6 @@ Anim_State :: struct {
 	tweens:  [Anim_Prop]Tween,
 	value:   [Anim_Prop]f32,
 	engaged: bit_set[Anim_Prop], // props a target or restart has set: until then a prop is at rest, never shown moving
-	painted: Rect, // where paint last drew the node, clipped (paint_left_behind)
 }
 
 @(private)

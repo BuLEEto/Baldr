@@ -348,20 +348,12 @@ emit_node :: proc(t: ^Tree, n: Node, l: ^Layer, is_layer_root: bool, clip: Rect,
 	}
 	_, is_text := d.kind.(Text_Kind)
 	_, is_custom := d.kind.(Custom_Kind)
-	glowed_before := .Glows in d.flags // what was on screen, before this frame's answer
 	if glowing && mine && (is_text || is_custom) {
 		d.flags += {.Glows}
 	} else {
 		d.flags -= {.Glows}
 	}
-	bounds := paint_bounds(d, fr.overhang)
-	// A halo taken away must still be painted over: the flag is already
-	// clear, so paint_bounds alone would leave the old halo's edges on
-	// screen.
-	if glowed_before && .Glows not_in d.flags {
-		g := GLOW_OVERHANG
-		bounds = rect_union(bounds, Rect{d.abs.x - g, d.abs.y - g, d.abs.w + 2 * g, d.abs.h + 2 * g})
-	}
+	bounds := paint_bounds(d, fr.overhang) // a halo taken away is painted over by paint_left_behind
 	caret, caret_of, has_caret := Rect{}, (^Text_Target_State)(nil), false
 	if len(t.caret_hosts) > 0 { // a caret at a line's very end stands past the node's edge
 		caret, caret_of, has_caret = host_caret(t, n)
@@ -578,19 +570,20 @@ node_shadow :: proc(t: ^Tree, d: ^Node_Data, op: f32, dim: bool, hole: Rect) -> 
 	return Draw_Shadow{rect = {d.abs.x + shd.offset.x, d.abs.y + shd.offset.y, d.abs.w, d.abs.h}, radius = d.style.radius, blur = shd.blur, color = sc, square = d.style.square, hole = hole}
 }
 
-// paint_left_behind damages where a node that moves while it paints (a
-// transition's slide, a layout move gliding) was drawn before, when it is now
-// drawn elsewhere (`now`, clipped) or not at all (zero), so the strip it left
-// is presented too. Only nodes with animation state move this way.
+// paint_left_behind damages where a node was drawn before, when it is now
+// drawn elsewhere (`now`, clipped), over less, or not at all (zero): a slide,
+// a glide, or a node that lives on drawing less than it did (ink that hung
+// past its box, a shadow or halo taken off). Its new bounds alone would
+// leave the difference on screen.
 @(private)
 paint_left_behind :: proc(t: ^Tree, n: Node, now: Rect, clip: Rect) {
-	st, ok := &t.anims[n]
-	if !ok do return
-	if st.painted.w > 0 && st.painted != now {
-		if t.debug_damage && !t.damage_off do damage_log(t, n, "left behind", st.painted)
-		damage_add(t, st.painted)
+	d := node_get(t, n)
+	if d == nil do return
+	if d.painted.w > 0 && d.painted != now {
+		if t.debug_damage && !t.damage_off do damage_log(t, n, "left behind", d.painted)
+		damage_add(t, d.painted)
 	}
-	st.painted = now
+	d.painted = now
 }
 
 // transition_progress is the node's enter/exit progress (0 = out, 1 = in),
