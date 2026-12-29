@@ -682,6 +682,9 @@ node_detach :: proc(t: ^Tree, n: Node) {
 node_destroy :: proc(t: ^Tree, n: Node) {
 	d := node_get(t, n)
 	if d == nil do return
+	t.damage_off = popup_holds(t, n) // before the detach, which takes the parent this asks about
+	subtree_left_behind(t, n, whole = true)
+	t.damage_off = false
 	node_detach(t, n)
 	node_free_rec(t, n)
 }

@@ -248,6 +248,7 @@ emit_node :: proc(t: ^Tree, n: Node, l: ^Layer, is_layer_root: bool, clip: Rect,
 	d := node_get(t, n)
 	if d == nil do return
 	if .Hidden in d.flags {
+		subtree_left_behind(t, n)
 		d.flags -= {.Dirty_Paint, .Blink_Only}
 		return
 	}
@@ -332,7 +333,7 @@ emit_node :: proc(t: ^Tree, n: Node, l: ^Layer, is_layer_root: bool, clip: Rect,
 		backing_op *= k
 	}
 	if op <= 0.002 {
-		paint_left_behind(t, n, {}, clip)
+		subtree_left_behind(t, n)
 		d.flags -= {.Dirty_Paint, .Blink_Only}
 		return
 	}
@@ -362,7 +363,7 @@ emit_node :: proc(t: ^Tree, n: Node, l: ^Layer, is_layer_root: bool, clip: Rect,
 	bounds.x += sh.x
 	bounds.y += sh.y
 	if !rect_intersects(bounds, clip) {
-		paint_left_behind(t, n, {}, clip)
+		subtree_left_behind(t, n)
 		d.flags -= {.Dirty_Paint, .Blink_Only}
 		return
 	}
@@ -584,6 +585,29 @@ paint_left_behind :: proc(t: ^Tree, n: Node, now: Rect, clip: Rect) {
 		damage_add(t, d.painted)
 	}
 	d.painted = now
+}
+
+// subtree_left_behind damages where a node and all it holds were last drawn,
+// once none of it draws: hidden, faded out, culled or destroyed. What hangs
+// out of a child is outside its holder's own bounds. A node that drew nothing
+// holds nothing drawn, so the walk stops there unless `whole`. A layer inside
+// keeps its own record and clips what it holds, so only its own is taken.
+@(private)
+subtree_left_behind :: proc(t: ^Tree, n: Node, whole := false) {
+	d := node_get(t, n)
+	if d == nil || (d.painted.w <= 0 && !whole) do return
+	if d.painted.w > 0 {
+		if t.debug_damage && !t.damage_off do damage_log(t, n, "left behind", d.painted)
+		damage_add(t, d.painted)
+		d.painted = {}
+	}
+	for c := d.first; c != NODE_NONE; c = node_get(t, c).next {
+		if cd := node_get(t, c); .Layer in cd.flags {
+			damage_add(t, cd.painted)
+		} else {
+			subtree_left_behind(t, c, whole)
+		}
+	}
 }
 
 // transition_progress is the node's enter/exit progress (0 = out, 1 = in),

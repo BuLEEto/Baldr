@@ -378,6 +378,69 @@ a_hung_stop_is_wiped_when_the_node_draws_less :: proc(t: ^testing.T) {
 	}
 }
 
+// What hangs out of a child is wiped when what holds the child stops
+// drawing: destroyed (the next page is another row), hidden, or faded out.
+// The holder's own rect stops at the measure, and the child is two down.
+@(test)
+a_hung_stop_is_wiped_when_what_holds_it_goes :: proc(t: ^testing.T) {
+	Gone :: enum { Destroyed, Hidden, Faded }
+	for gone in Gone {
+		te: Text_Engine; ui: Ui(TV_Msg)
+		tv_fixture(t, &te, &ui)
+		defer { ui_destroy(&ui); text_engine_destroy(&te) }
+		hung, ok := typeset(&ui.tree, "a sentence, and more.", Typeset_Style{size = 16, hanging_punctuation = true})
+		testing.expect(t, ok, "typeset")
+		defer typeset_destroy(&hung)
+
+		build :: proc(ui: ^Ui(TV_Msg), ts: ^Typeset, page: int) -> (holder, view: Node) {
+			begin_view(ui)
+			row(ui, width = 360, height = 240, padding = .lg, align = .Start, key = 1) // the window: its size does not change
+			column(ui, key = 5) // the page, as wide as what it holds: the hang is outside it too
+			if page == 0 {
+				holder = row(ui, key = 10) // as wide as the words: what hangs is outside it
+				column(ui)
+				view = typeset_view(ui, ts, key = 1)
+				end(ui)
+				end(ui)
+			} else {
+				holder = row(ui, key = 11)
+				box(ui, width = 120, height = 60, bg = {0.5, 0.5, 0.5, 1})
+				end(ui)
+			}
+			end(ui)
+			end(ui)
+			end_view(ui)
+			frame(&ui.tree, {400, 300})
+			return
+		}
+		holder, view := build(&ui, &hung, 0)
+		take_damage(&ui.tree)
+		reach: f32
+		for g in hung.glyphs do if !g.blank do reach = max(reach, g.x1)
+		v := node_get(&ui.tree, view)^
+		h := node_get(&ui.tree, holder)^
+		testing.expectf(t, v.abs.x + reach > h.abs.x + h.abs.w + 0.5, "fixture: the stop hangs past the holder: %v against %v", v.abs.x + reach, h.abs)
+		ink := Rect{v.abs.x + v.abs.w, v.abs.y, reach - v.abs.w, v.abs.h}
+
+		switch gone {
+		case .Destroyed:
+			build(&ui, &hung, 1)
+			testing.expect(t, node_get(&ui.tree, view) == nil, "fixture: the old page is destroyed")
+		case .Hidden:
+			set_hidden(&ui.tree, holder, true)
+			frame(&ui.tree, {400, 300})
+		case .Faded:
+			s := node_get(&ui.tree, holder).style
+			s.opacity = 0.001
+			set_style(&ui.tree, holder, s)
+			frame(&ui.tree, {400, 300})
+		}
+		covered := false
+		for dr in take_damage(&ui.tree) do if dr.x <= ink.x && dr.y <= ink.y && dr.x + dr.w >= ink.x + ink.w && dr.y + dr.h >= ink.y + ink.h do covered = true
+		testing.expectf(t, covered, "%v: what hung outside the holder is repainted: %v", gone, ink)
+	}
+}
+
 // A dropped first letter descends three lines below the top of the page,
 // so a view that draws only the first line must still claim the room its
 // letter needs.

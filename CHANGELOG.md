@@ -137,9 +137,10 @@ version may break the API; every break is listed here.
   altogether.
 - A `typeset_view`, and a run with an ink of its own in it, fades with what
   holds it. It stayed at full strength while a slide faded in under it.
-- A node that stays on screen but draws less than it did repaints what it drew
-  before. A comma hung past a page's margin stayed after the page was turned,
-  until something else painted there.
+- A node that draws less than it did repaints what it drew before, and a node
+  hidden, faded out or destroyed repaints what everything inside it drew too.
+  A comma hung past a page's margin stayed after the page was turned, until
+  something else painted there.
 - A `segmented` with nothing picked (`selected` outside its segments) shows no
   pill. It lit the first segment as if picked. Picked from nothing, the pill
   fades in where it lands, and back to nothing it fades where it was. From
