@@ -758,10 +758,10 @@ card opens a raised surface: background, rounded corners, hairline border, and a
 scroll :: proc(ui: ^Ui($Msg), axis: Axis = .Column, gap: Space = Space_Token.none, padding: Space = Space_Token.none,
 	align: Align = .Stretch, width: f32 = 0, height: f32 = 0, flex: f32 = 0, bg: Color = {},
 	max_width: f32 = 0, max_height: f32 = 0, follow_end := false, gutter := false, content_width: f32 = 0,
-	key: u64 = 0, loc := #caller_location) -> Node
+	bars: Scroll_Bars = .Auto, key: u64 = 0, loc := #caller_location) -> Node
 ```
 
-scroll opens a scroll container: children stack along `axis` and may overflow it; the wheel, trackpad, and the overlay scrollbar move them. Give it a size — `height` (`width` along a row), or `flex = 1` inside a column — or let it take its content's size up to `max_height` (`max_width`) and scroll past that: a popover's list, which has no height to flex into. A scroll region that could grow forever would never need to scroll. Keyboard focus scrolls a control into view either way. Close with end.  `content_width` makes a column scroll sideways as well: its children are laid out that wide, it pans with the wheel's x, Shift+wheel, a touchpad, Shift+Page / Home / End and `scroll_by` / `scroll_to`'s x, and it draws a bar along its bottom. Give the width the app knows (a document's widest page at the current zoom) rather than letting the widest child decide: in a virtualised view only built children are measured, so the extent would change as it scrolls. A child naturally wider keeps its width and the others are widened to match. Zero scrolls only down. It is read every build.
+scroll opens a scroll container: children stack along `axis` and may overflow it; the wheel, trackpad, and the overlay scrollbar move them. Give it a size — `height` (`width` along a row), or `flex = 1` inside a column — or let it take its content's size up to `max_height` (`max_width`) and scroll past that: a popover's list, which has no height to flex into. A scroll region that could grow forever would never need to scroll. Keyboard focus scrolls a control into view either way. Close with end.  `content_width` makes a column scroll sideways as well: its children are laid out that wide, it pans with the wheel's x, Shift+wheel, a touchpad, Shift+Page / Home / End and `scroll_by` / `scroll_to`'s x, and it draws a bar along its bottom. Give the width the app knows (a document's widest page at the current zoom) rather than letting the widest child decide: in a virtualised view only built children are measured, so the extent would change as it scrolls. A child naturally wider keeps its width and the others are widened to match. Zero scrolls only down. It is read every build.  `bars = .Always` keeps a bar in view, dimmed, along each way with more to scroll to, where `.Auto` shows them only while it moves or the pointer is over it: a small table in a dialog, cut off, says there is more before anyone touches it.
 
 ## surface.odin
 
@@ -4966,7 +4966,7 @@ baldr.hold(Msg, PAGES, row, point, at)               // …or a named point
 
 Prefer `hold_at`: it names a spot of the viewport, resolved from the offset the list is really on, where an app's own note can be a scroll behind (the list does not rebuild for a scroll that keeps the same rows on screen), and it keeps a fraction of the row, so there is no scale to apply. `hold`'s `point` is px into the row, which with `content_width` is that whole width, measured from the content's left edge and not inside the list's padding; `axes = {.Y}` spares that arithmetic.
 
-**`gutter`** keeps every row clear of the overlay scrollbar, always reserved, not only while the content overflows; pass it when rows put something at their right edge, which the bar would otherwise cover. `table` and `icon_view` take it off their column widths, so headings stay above their cells.
+**`gutter`** keeps every row clear of the overlay scrollbar, always reserved, not only while the content overflows; pass it when rows put something at their right edge, which the bar would otherwise cover. `table` and `icon_view` take it off their column widths, so headings stay above their cells. **`bars = .Always`** keeps the bars in view while there is more to scroll to (see `scroll`); `table` and `icon_view` take it too.
 
 **`content_width`** makes it scroll sideways too: rows are laid out that wide, a naturally wider row keeps its width and the others widen to match, and a bar is drawn along the bottom. It is the app's number because only built rows are measured, and the widest of those would move the extent as it scrolls. The wheel's x, Shift+wheel, a touchpad, `scroll_by` / `scroll_to` on `list_node(ui)` and Shift+Page/Home/End pan it; virtualisation stays by row, down.
 
@@ -5017,7 +5017,7 @@ list :: proc(ui: ^Ui($Msg), count: int, row_height: f32 = 0, estimated_height: f
 	on_at: Handler(Msg, List_At) = nil,
 	gap: Space = Space_Token.none, padding: Space = Space_Token.none,
 	flex: f32 = 1, height: f32 = 0, label: string = "", tail_pad: f32 = 0, on_range: Handler(Msg, [2]int) = nil,
-	gutter := false, content_width: f32 = 0, key: u64 = 0, loc := #caller_location) -> (first, last: int)
+	gutter := false, content_width: f32 = 0, bars: Scroll_Bars = .Auto, key: u64 = 0, loc := #caller_location) -> (first, last: int)
 ```
 
 ## widget_table.odin
@@ -5126,7 +5126,7 @@ table :: proc(ui: ^Ui($Msg), columns: []Column, count: int, selection: ^Selectio
 	on_zoom: Handler(Msg, f32) = nil, on_edit: Handler(Msg, Cell_Ref) = nil,
 	label_of: Label_Of = nil, label_user: rawptr = nil,
 	row_height: f32 = 0, rows: int = 0, flex: f32 = 1, height: f32 = 0, label: string = "",
-	gutter := false, key: u64 = 0, loc := #caller_location) -> (first, last: int)
+	gutter := false, bars: Scroll_Bars = .Auto, key: u64 = 0, loc := #caller_location) -> (first, last: int)
 ```
 
 table builds the grid and opens the scope its rows go in; it returns the `first, last` rows to build. `rows` sizes it to that many rows plus its header instead of filling the space given (an explicit `height` wins, and a sized table does not flex), so an app never estimates a row height from its fonts. `row_height` 0 takes the theme's (`table_look`); an app's own sets the header's height too. `on_select` follows what is selected, every arrow key included, so a row that opens on one click wants `on_click`: a plain primary click (no Ctrl or Shift, not the second of a double), as on `tree_item`. `on_activate` is a double-click or Enter. An Enter or Space the app bound with `shortcut` is the app's, and with no `on_activate` Enter goes on to the window.
@@ -5206,7 +5206,7 @@ icon_view :: proc(ui: ^Ui($Msg), count: int, selection: ^Selection = nil,
 	place_of: Place_Of = nil, place_user: rawptr = nil, on_place: Handler(Msg, Place_Drop) = nil,
 	tile: [2]f32 = {}, gap: Space = nil, padding: Space = nil,
 	flex: f32 = 1, height: f32 = 0, label: string = "", variant: Icon_View_Variant = .Icons,
-	gutter := false, key: u64 = 0, loc := #caller_location) -> (first, last: int)
+	gutter := false, bars: Scroll_Bars = .Auto, key: u64 = 0, loc := #caller_location) -> (first, last: int)
 ```
 
 icon_view opens the grid and returns the items to build with icon_item; end(ui) closes it. `on_select` follows what is selected, every arrow key included; `on_click` is the gesture — a plain primary click on an item, no Ctrl or Shift and not the second click of a double — so "one click opens" belongs there, as on `tree_item`; `on_activate` is a double-click or Enter. An Enter or Space the app bound with `shortcut` is the app's, and with no `on_activate` Enter goes on to the window. `tile`, `gap` and `padding` left unset take the theme's (`icon_view_look`).
@@ -11032,6 +11032,17 @@ table_row_layout lays a table row out: every cell wrapped inside its own column,
 
 Scroll containers. A node flagged Scroll_V / Scroll_H lets its children overflow along that axis; layout shifts them by Scroll_State.offset, so hit-testing, focus, and painting all see the true positions — nothing is special-cased downstream. Wheel input bubbles from the node under the pointer to the nearest ancestor that can still move in that direction. An overlay scrollbar fades in while scrolling and can be dragged.
 
+### `Scroll_Bars`
+
+```odin
+Scroll_Bars :: enum u8 {
+	Auto,
+	Always,
+}
+```
+
+Scroll_Bars is when a scroll container's bars show. `.Auto` shows them while it moves or the pointer is over it. `.Always` keeps a bar in view, dimmed, along each way with more to scroll to, so a view cut off shows there is more without being touched; a way with nothing more has none.
+
 ### `SCROLL_END_EPS`
 
 ```odin
@@ -11134,7 +11145,7 @@ scrollbar_geometry returns the overlay scrollbar's track and thumb rects — the
 scrollbar_visible :: proc(t: ^Tree, n: Node) -> f32
 ```
 
-scrollbar_visible is the 0..1 fade amount of the scrollbar for painting: full while scrolling, dragging, or with the pointer in the bar zone; dimmed while the pointer rests anywhere inside the container; gone otherwise.
+scrollbar_visible is the 0..1 fade amount of the scrollbar for painting: full while scrolling, dragging, or with the pointer in the bar zone; dimmed while the pointer rests anywhere inside the container, or always for `.Always` bars; gone otherwise.
 
 ### `scrollbar_zone`
 

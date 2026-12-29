@@ -114,7 +114,7 @@ icon_view :: proc(ui: ^Ui($Msg), count: int, selection: ^Selection = nil,
 	place_of: Place_Of = nil, place_user: rawptr = nil, on_place: Handler(Msg, Place_Drop) = nil,
 	tile: [2]f32 = {}, gap: Space = nil, padding: Space = nil,
 	flex: f32 = 1, height: f32 = 0, label: string = "", variant: Icon_View_Variant = .Icons,
-	gutter := false, key: u64 = 0, loc := #caller_location) -> (first, last: int) {
+	gutter := false, bars: Scroll_Bars = .Auto, key: u64 = 0, loc := #caller_location) -> (first, last: int) {
 	t := &ui.tree
 	th := &t.theme
 	lk := icon_view_look(th)
@@ -208,7 +208,7 @@ icon_view :: proc(ui: ^Ui($Msg), count: int, selection: ^Selection = nil,
 		// cannot do this — an item's row no longer follows from its index.
 		icon_view_place(t, n, vs, d)
 		first, last = 0, vs.count // the app builds them all; the view skips what is off screen
-		sc := scroll(ui, .Column, flex = 1, gutter = gutter, key = 1, loc = loc)
+		sc := scroll(ui, .Column, flex = 1, gutter = gutter, bars = bars, key = 1, loc = loc)
 		vs.list = sc
 		node_get(t, sc).access.role = .None
 		ui.scopes[len(ui.scopes) - 1].extra_pops = 1 // end(ui) closes the scroll and the view
@@ -235,7 +235,7 @@ icon_view :: proc(ui: ^Ui($Msg), count: int, selection: ^Selection = nil,
 	view_inner_begin(ui)
 	// The resolved gap, and no padding whatever a list's own style says: the
 	// grid's pitch and the rubber band are worked out from these.
-	fr, lr := list(ui, rows, tile.y, gap = vs.gap, padding = f32(0), flex = 1, tail_pad = tile.y / 2, gutter = gutter, key = 1, loc = loc)
+	fr, lr := list(ui, rows, tile.y, gap = vs.gap, padding = f32(0), flex = 1, tail_pad = tile.y / 2, gutter = gutter, bars = bars, key = 1, loc = loc)
 	view_inner_end(ui)
 	vs.list = ui.scopes[len(ui.scopes) - 1].node
 	ui.scopes[len(ui.scopes) - 1].extra_pops = 1 // end(ui) closes the list and the view

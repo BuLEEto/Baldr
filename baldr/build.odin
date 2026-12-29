@@ -1849,10 +1849,15 @@ card :: proc(ui: ^Ui($Msg), gap: Space = nil, padding: Space = nil,
 // change as it scrolls. A child naturally wider keeps its width and the
 // others are widened to match. Zero scrolls only down. It is read every
 // build.
+//
+// `bars = .Always` keeps a bar in view, dimmed, along each way with more to
+// scroll to, where `.Auto` shows them only while it moves or the pointer is
+// over it: a small table in a dialog, cut off, says there is more before
+// anyone touches it.
 scroll :: proc(ui: ^Ui($Msg), axis: Axis = .Column, gap: Space = Space_Token.none, padding: Space = Space_Token.none,
 	align: Align = .Stretch, width: f32 = 0, height: f32 = 0, flex: f32 = 0, bg: Color = {},
 	max_width: f32 = 0, max_height: f32 = 0, follow_end := false, gutter := false, content_width: f32 = 0,
-	key: u64 = 0, loc := #caller_location) -> Node {
+	bars: Scroll_Bars = .Auto, key: u64 = 0, loc := #caller_location) -> Node {
 	n, created := reconcile_child(ui, .Box, key, loc)
 	t := &ui.tree
 	th := &t.theme
@@ -1866,7 +1871,11 @@ scroll :: proc(ui: ^Ui($Msg), axis: Axis = .Column, gap: Space = Space_Token.non
 		st.at_end = follow_end // a chat opens at its last message, not its first
 		t.scrolls[n] = st
 	}
-	if st := &t.scrolls[n]; st != nil do st.follow_end = follow_end
+	if st := &t.scrolls[n]; st != nil {
+		st.follow_end = follow_end
+		if st.bars != bars do mark_paint_dirty(t, n) // the bars are painted with the layer, which may be at rest
+		st.bars = bars
+	}
 	// `gutter` keeps the content clear of the overlay scrollbar. It is
 	// always reserved, not only on overflow: reserving it on demand
 	// oscillates, since narrowing the content wraps text, which can make it

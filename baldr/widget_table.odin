@@ -156,7 +156,7 @@ table :: proc(ui: ^Ui($Msg), columns: []Column, count: int, selection: ^Selectio
 	on_zoom: Handler(Msg, f32) = nil, on_edit: Handler(Msg, Cell_Ref) = nil,
 	label_of: Label_Of = nil, label_user: rawptr = nil,
 	row_height: f32 = 0, rows: int = 0, flex: f32 = 1, height: f32 = 0, label: string = "",
-	gutter := false, key: u64 = 0, loc := #caller_location) -> (first, last: int) {
+	gutter := false, bars: Scroll_Bars = .Auto, key: u64 = 0, loc := #caller_location) -> (first, last: int) {
 	t := &ui.tree
 	th := &t.theme
 	lk := table_look(th)
@@ -282,7 +282,7 @@ table :: proc(ui: ^Ui($Msg), columns: []Column, count: int, selection: ^Selectio
 	// table_reveal count rows from the list's top at the row pitch.
 	// Columns wider than the table scroll sideways, the header with them.
 	wide := ts.total_w if ts.total_w > inner_w + 0.5 else 0
-	first, last = list(ui, ts.count, ts.row_height, gap = f32(0), padding = f32(0), flex = 1, tail_pad = ts.row_height, on_range = on_range, gutter = gutter, content_width = wide, key = 1, loc = loc)
+	first, last = list(ui, ts.count, ts.row_height, gap = f32(0), padding = f32(0), flex = 1, tail_pad = ts.row_height, on_range = on_range, gutter = gutter, content_width = wide, bars = bars, key = 1, loc = loc)
 	view_inner_end(ui)
 	ts.list = ui.scopes[len(ui.scopes) - 1].node
 	t.scroll_follow[ts.header] = ts.list

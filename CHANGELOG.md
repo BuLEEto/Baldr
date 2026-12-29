@@ -85,6 +85,9 @@ version may break the API; every break is listed here.
   turned and grown as one picture, about a point that stays put, for a slide's
   spin or grow. Paint only, so set every frame it moves without a layout; the
   pointer and a screen reader keep it where it stands.
+- `bars` on `scroll`, `list`, `table` and `icon_view`: `.Always` keeps a
+  dimmed bar in view along each way there is more to scroll to, so a view cut
+  off shows there is more before anyone touches it.
 
 ### Changed
 

@@ -25,6 +25,16 @@ Scroll_State :: struct {
 	drag_start_pos:   f32,
 	follow_end:       bool, // asked for by the builder: stay at the end while the content grows
 	at_end:           bool, // …and it is there now, so growth takes it with it
+	bars:             Scroll_Bars, // asked for by the builder
+}
+
+// Scroll_Bars is when a scroll container's bars show. `.Auto` shows them
+// while it moves or the pointer is over it. `.Always` keeps a bar in view,
+// dimmed, along each way with more to scroll to, so a view cut off shows
+// there is more without being touched; a way with nothing more has none.
+Scroll_Bars :: enum u8 {
+	Auto,
+	Always,
 }
 
 // SCROLL_END_EPS is how near the end still counts as at it: a fractional
@@ -300,7 +310,8 @@ scrollbar_geometry :: proc(t: ^Tree, n: Node, axis := 1) -> (track, thumb: Rect,
 
 // scrollbar_visible is the 0..1 fade amount of the scrollbar for painting:
 // full while scrolling, dragging, or with the pointer in the bar zone; dimmed
-// while the pointer rests anywhere inside the container; gone otherwise.
+// while the pointer rests anywhere inside the container, or always for
+// `.Always` bars; gone otherwise.
 scrollbar_visible :: proc(t: ^Tree, n: Node) -> f32 {
 	st, has := t.scrolls[n]
 	if !has do return 0
@@ -309,7 +320,7 @@ scrollbar_visible :: proc(t: ^Tree, n: Node) -> f32 {
 	target: f32 = 0
 	switch {
 	case recent || t.bar_hover == n: target = 1
-	case t.scroll_hover == n:        target = SCROLLBAR_IDLE
+	case t.scroll_hover == n || st.bars == .Always: target = SCROLLBAR_IDLE
 	}
 	return anim_target(t, n, .Scroll, target, t.theme.motion.fast if target > 0 else t.theme.motion.base)
 }

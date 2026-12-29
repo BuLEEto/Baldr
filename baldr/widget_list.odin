@@ -65,7 +65,8 @@ package baldr
 // reserved, not only while the content overflows; pass it when rows put
 // something at their right edge, which the bar would otherwise cover. `table`
 // and `icon_view` take it off their column widths, so headings stay above
-// their cells.
+// their cells. **`bars = .Always`** keeps the bars in view while there is
+// more to scroll to (see `scroll`); `table` and `icon_view` take it too.
 //
 // **`content_width`** makes it scroll sideways too: rows are laid out that
 // wide, a naturally wider row keeps its width and the others widen to match,
@@ -202,13 +203,13 @@ list :: proc(ui: ^Ui($Msg), count: int, row_height: f32 = 0, estimated_height: f
 	on_at: Handler(Msg, List_At) = nil,
 	gap: Space = Space_Token.none, padding: Space = Space_Token.none,
 	flex: f32 = 1, height: f32 = 0, label: string = "", tail_pad: f32 = 0, on_range: Handler(Msg, [2]int) = nil,
-	gutter := false, content_width: f32 = 0, key: u64 = 0, loc := #caller_location) -> (first, last: int) {
+	gutter := false, content_width: f32 = 0, bars: Scroll_Bars = .Auto, key: u64 = 0, loc := #caller_location) -> (first, last: int) {
 	// `follow_end` is the scroll's own: layout keeps the view on the end as
 	// the content grows under it, which a list cannot do between builds. The
 	// list still decides whether it rides the end, through
 	// `Scroll_State.at_end`, which both read.
 	n := scroll(ui, .Column, gap, padding, .Stretch, 0, height, flex, {}, follow_end = follow_end, gutter = gutter,
-		content_width = content_width, key = key, loc = loc)
+		content_width = content_width, bars = bars, key = key, loc = loc)
 	t := &ui.tree
 	d := node_get(t, n)
 	d.access.role = .List
