@@ -1464,8 +1464,9 @@ titlebar_of :: proc(sys: platform.Ev_Theme) -> Chrome_Prefs {
 }
 
 // a11y_prefs_of reads the desktop's accessibility preferences from its
-// theme event; BALDR_GLASS=0 and BALDR_MOTION=0 turn them on for testing,
-// and BALDR_TEXT_SCALE=1.5 sets the text size the desktop would ask for.
+// theme event; BALDR_GLASS=0, BALDR_MOTION=0 and BALDR_SCROLL_BARS=always
+// turn them on for testing, and BALDR_TEXT_SCALE=1.5 sets the text size the
+// desktop would ask for.
 @(private)
 a11y_prefs_of :: proc(sys: platform.Ev_Theme) -> A11y_Prefs {
 	out := A11y_Prefs{
@@ -1476,6 +1477,7 @@ a11y_prefs_of :: proc(sys: platform.Ev_Theme) -> A11y_Prefs {
 		caret_blink_ms         = sys.caret_blink_ms,
 		caret_blink_timeout_ms = sys.caret_blink_timeout_ms,
 	}
+	if sys.scroll_bars_always || os.get_env("BALDR_SCROLL_BARS", context.temp_allocator) == "always" do out.scroll_bars = .Always
 	if sc, ok := strconv.parse_f32(os.get_env("BALDR_TEXT_SCALE", context.temp_allocator)); ok && sc > 0 do out.text_scale = sc
 	return out
 }

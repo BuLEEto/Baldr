@@ -16,6 +16,8 @@
 //                                  cursor-blink b, cursor-blink-time i (ms,
 //                                  the whole cycle), cursor-blink-timeout i
 //                                  (s) → the text caret's blink
+//                                  overlay-scrolling b (false → scroll
+//                                  bars always in view)
 //   org.gnome.desktop.a11y.interface high-contrast b   fallback for contrast
 //   org.kde.kdeglobals.Colors:Window, :View, :Button, :Selection
 //                                  BackgroundNormal, ForegroundNormal (and
@@ -78,6 +80,9 @@ Appearance :: struct {
 	steady_caret:        bool,
 	caret_cycle_ms:      i32,
 	caret_timeout_s:     i32,
+	// org.gnome.desktop.interface overlay-scrolling false: scroll bars always
+	// in view rather than shown only while scrolling.
+	scroll_bars_always:  bool,
 	// A title bar's choices, in GNOME's words, NUL-padded, empty when unsaid
 	button_layout:       [128]u8, // org.gnome.desktop.wm.preferences button-layout (":minimize,maximize,close")
 	double_click:        [32]u8,  // org.gnome.desktop.wm.preferences action-double-click-titlebar ("toggle-maximize")
@@ -285,6 +290,8 @@ settings_apply :: proc(a: ^Appearance, namespace, key: string, value: dbus.Value
 			if n, ok := dbus.as_i32(value); ok && n > 0 do a.caret_cycle_ms = n
 		case "cursor-blink-timeout":
 			if n, ok := dbus.as_i32(value); ok && n > 0 do a.caret_timeout_s = n
+		case "overlay-scrolling":
+			if b, ok := dbus.as_bool(value); ok do a.scroll_bars_always = !b
 		case "color-scheme":
 			if a.has_appearance_ns do break
 			if s, ok := dbus.as_string(value); ok {

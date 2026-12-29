@@ -88,6 +88,9 @@ version may break the API; every break is listed here.
 - `bars` on `scroll`, `list`, `table` and `icon_view`: `.Always` keeps a
   dimmed bar in view along each way there is more to scroll to, so a view cut
   off shows there is more before anyone touches it.
+- The desktop's "always show scroll bars" is followed on GNOME, Windows and
+  macOS (`A11y_Prefs.scroll_bars`): every scroll keeps its bars in view, as
+  `bars = .Always` does.
 
 ### Changed
 
@@ -120,6 +123,9 @@ version may break the API; every break is listed here.
 
 ### Fixed
 
+- On Windows a change in Settings to reduced motion or the caret's blink was
+  followed only at the next light or dark switch. Any settings change now
+  reads them again.
 - On macOS every change of cursor read as the pointer leaving the window and
   coming back. Hover was dropped each time, and a drag that can leave its
   window (a tab, rows with files) left it as it began, so it could not be

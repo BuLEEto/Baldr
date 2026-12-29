@@ -32,6 +32,8 @@ Scroll_State :: struct {
 // while it moves or the pointer is over it. `.Always` keeps a bar in view,
 // dimmed, along each way with more to scroll to, so a view cut off shows
 // there is more without being touched; a way with nothing more has none.
+// The desktop's "always show scroll bars" (`A11y_Prefs.scroll_bars`) makes
+// every scroll `.Always`.
 Scroll_Bars :: enum u8 {
 	Auto,
 	Always,
@@ -311,7 +313,7 @@ scrollbar_geometry :: proc(t: ^Tree, n: Node, axis := 1) -> (track, thumb: Rect,
 // scrollbar_visible is the 0..1 fade amount of the scrollbar for painting:
 // full while scrolling, dragging, or with the pointer in the bar zone; dimmed
 // while the pointer rests anywhere inside the container, or always for
-// `.Always` bars; gone otherwise.
+// `.Always` bars (the scroll's own, or the desktop's); gone otherwise.
 scrollbar_visible :: proc(t: ^Tree, n: Node) -> f32 {
 	st, has := t.scrolls[n]
 	if !has do return 0
@@ -320,7 +322,7 @@ scrollbar_visible :: proc(t: ^Tree, n: Node) -> f32 {
 	target: f32 = 0
 	switch {
 	case recent || t.bar_hover == n: target = 1
-	case t.scroll_hover == n || st.bars == .Always: target = SCROLLBAR_IDLE
+	case t.scroll_hover == n || st.bars == .Always || t.a11y_prefs.scroll_bars == .Always: target = SCROLLBAR_IDLE
 	}
 	return anim_target(t, n, .Scroll, target, t.theme.motion.fast if target > 0 else t.theme.motion.base)
 }

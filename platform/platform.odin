@@ -991,6 +991,10 @@ Ev_Theme :: struct {
 	steady_caret:           bool,
 	caret_blink_ms:         f32,
 	caret_blink_timeout_ms: f32,
+	// The desktop asks for scroll bars always in view rather than shown
+	// only while scrolling: GNOME's overlay-scrolling off, Windows' "Always
+	// show scrollbars", macOS's legacy scroller style.
+	scroll_bars_always:     bool,
 }
 
 // System_Palette is a desktop colour scheme in the roles every desktop

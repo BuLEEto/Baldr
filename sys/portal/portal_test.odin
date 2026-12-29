@@ -291,6 +291,21 @@ settings_reads_the_carets_blink :: proc(t: ^testing.T) {
 	testing.expect(t, !a.steady_caret && a.caret_cycle_ms == 1000)
 }
 
+// GNOME's overlay-scrolling off (Accessibility > Seeing > Always Show Scroll
+// Bars) is scroll bars always in view; on, the default, is not.
+@(test)
+settings_reads_always_shown_scroll_bars :: proc(t: ^testing.T) {
+	ta := context.temp_allocator
+	a := Appearance{}
+	testing.expect(t, !a.scroll_bars_always, "unsaid: shown while scrolling")
+	testing.expect(t, settings_apply(&a, "org.gnome.desktop.interface", "overlay-scrolling", dbus.variant(false, ta)), "a change is reported")
+	testing.expect(t, a.scroll_bars_always, "overlay scrolling off: always in view")
+	settings_apply(&a, "org.gnome.desktop.interface", "overlay-scrolling", dbus.variant(u32(0), ta)) // the wrong type is not taken
+	testing.expect(t, a.scroll_bars_always)
+	testing.expect(t, settings_apply(&a, "org.gnome.desktop.interface", "overlay-scrolling", dbus.variant(true, ta)), "and back")
+	testing.expect(t, !a.scroll_bars_always)
+}
+
 // The UI font's size, in points, from every shape a description comes in;
 // 0 when it states none. Pango's absolute "px" is 1/96 inch, so 14 px is
 // 10.5 pt, and the family under it is "Sans", not "Sans 14px".

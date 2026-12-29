@@ -564,6 +564,9 @@ b_system_theme :: proc(b: ^platform.Backend) -> platform.Ev_Theme {
 		t.reduce_transparency = bool(intrinsics.objc_send(NS.BOOL, ws, "accessibilityDisplayShouldReduceTransparency"))
 		t.high_contrast = bool(intrinsics.objc_send(NS.BOOL, ws, "accessibilityDisplayShouldIncreaseContrast"))
 	}
+	// System Settings > Appearance > Show scroll bars: "Always", or
+	// "Automatically" with a mouse and no trackpad, is the legacy style.
+	t.scroll_bars_always = intrinsics.objc_send(NS.Integer, Scroller_NS, "preferredScrollerStyle") == SCROLLER_STYLE_LEGACY
 	if c, ok := accent_srgb(); ok {
 		t.has_accent = true
 		t.accent = c

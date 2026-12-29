@@ -599,7 +599,9 @@ theme_from_seed :: proc(accent: Color, mode: Theme_Mode, contrast: Theme_Contras
 // A11y_Prefs are the desktop's accessibility preferences, which every theme
 // follows whoever built it. The caret's blink is one: zero values are the
 // toolkit's defaults (CARET_BLINK_MS, CARET_BLINK_TIMEOUT_MS), and reduced
-// motion keeps the caret still as `steady_caret` does.
+// motion keeps the caret still as `steady_caret` does. `scroll_bars` is the
+// desktop's "always show scroll bars": `.Always` makes every scroll keep its
+// bars in view, as `scroll(…, bars = .Always)` does for one.
 A11y_Prefs :: struct {
 	reduce_motion:       bool, // transitions off
 	reduce_transparency: bool, // glass becomes opaque surfaces
@@ -607,6 +609,7 @@ A11y_Prefs :: struct {
 	steady_caret:           bool, // the text caret is shown without blinking
 	caret_blink_ms:         f32,  // the caret's half-period: shown this long, hidden this long (0: the default)
 	caret_blink_timeout_ms: f32,  // how long it blinks after the last key, click or move, then stays shown (0: the default)
+	scroll_bars:            Scroll_Bars, // .Always: every scroll's bars stay in view while there is more to scroll to
 }
 
 // TEXT_SCALE_MIN / TEXT_SCALE_MAX bound what a desktop can ask for, so a
@@ -718,7 +721,8 @@ follow_system_theme :: proc(t: ^Tree) {
 }
 
 // set_a11y_prefs swaps the accessibility preferences this tree runs with —
-// text size, reduce motion, reduce transparency, the caret's blink — for a desktop that owns
+// text size, reduce motion, reduce transparency, the caret's blink, the
+// scroll bars — for a desktop that owns
 // them and would rather say than be asked. They are folded into the theme
 // the same way the desktop's are, they reach a size the app set itself as
 // well as the theme's roles, and once set the desktop's preferences leave

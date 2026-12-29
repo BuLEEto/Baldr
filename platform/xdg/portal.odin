@@ -106,6 +106,7 @@ theme_event :: proc(a: ^portal.Appearance) -> platform.Ev_Theme {
 		steady_caret           = a.steady_caret,
 		caret_blink_ms         = f32(a.caret_cycle_ms) / 2, // GNOME states the whole cycle; the half is what each phase lasts
 		caret_blink_timeout_ms = f32(a.caret_timeout_s) * 1000,
+		scroll_bars_always     = a.scroll_bars_always,
 	}
 }
 

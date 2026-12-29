@@ -2,7 +2,8 @@
 package cocoa
 
 // Hearing when the desktop's preferences change: light or dark, reduce
-// motion, reduce transparency, increase contrast, the accent. Followed live,
+// motion, reduce transparency, increase contrast, the accent, the scroll
+// bars. Followed live,
 // as the Settings portal's signal is on Linux and `WM_SETTINGCHANGE` on
 // Windows, so a setting turned on while an app runs takes effect at once.
 //
@@ -10,8 +11,9 @@ package cocoa
 //
 //   - the accessibility display options on NSWorkspace's own notification
 //     centre (`NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification`);
-//   - the accent and other system colours on the default centre
-//     (`NSSystemColorsDidChangeNotification`);
+//   - the accent and other system colours, and the scroll bars' style, on
+//     the default centre (`NSSystemColorsDidChangeNotification`,
+//     `NSPreferredScrollerStyleDidChangeNotification`);
 //   - light and dark on the distributed centre
 //     (`AppleInterfaceThemeChangedNotification`). AppKit has no notification
 //     of its own for the appearance, and this avoids observing
@@ -31,6 +33,12 @@ Dist_Centre :: struct {using _: NS.Object}
 
 @(private) NOTE_A11Y_DISPLAY :: "NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification"
 @(private) NOTE_SYSTEM_COLORS :: "NSSystemColorsDidChangeNotification"
+@(private) NOTE_SCROLLER_STYLE :: "NSPreferredScrollerStyleDidChangeNotification"
+
+@(private) @(objc_class = "NSScroller")
+Scroller_NS :: struct {using _: NS.Object}
+
+@(private) SCROLLER_STYLE_LEGACY :: NS.Integer(0) // NSScrollerStyleLegacy: bars always in view
 @(private) NOTE_APPEARANCE :: "AppleInterfaceThemeChangedNotification"
 
 // prefs_watch registers for all three. Called once at start, beside
@@ -56,9 +64,10 @@ prefs_watch :: proc(c: ^Cocoa) {
 			prefs_add(centre, c.prefs_watch, sel, NOTE_A11Y_DISPLAY)
 		}
 	}
-	// The system colours, on the default centre.
+	// The system colours and the scroll bars' style, on the default centre.
 	if centre := intrinsics.objc_send(^NS.Object, Note_Centre, "defaultCenter"); centre != nil {
 		prefs_add(centre, c.prefs_watch, sel, NOTE_SYSTEM_COLORS)
+		prefs_add(centre, c.prefs_watch, sel, NOTE_SCROLLER_STYLE)
 	}
 	// Light and dark, on the distributed centre.
 	if centre := intrinsics.objc_send(^NS.Object, Dist_Centre, "defaultCenter"); centre != nil {

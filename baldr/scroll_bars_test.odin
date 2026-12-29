@@ -181,4 +181,39 @@ a_table_keeps_its_bars_in_view :: proc(t: ^testing.T) {
 	testing.expect(t, h, "the bar along the bottom is drawn at rest")
 }
 
+// The desktop's "always show scroll bars" keeps the bars of every scroll in
+// view, those left at `.Auto` included, and lets go of them again.
+@(test)
+the_desktops_always_shown_bars_reach_every_scroll :: proc(t: ^testing.T) {
+	ui: Ui(Sbars_Msg)
+	ui_init(&ui)
+	defer ui_destroy(&ui)
+	tr := &ui.tree
+
+	p := a11y_prefs_of({text_scale = 1, scroll_bars_always = true})
+	testing.expect_value(t, p.scroll_bars, Scroll_Bars.Always)
+	testing.expect_value(t, a11y_prefs_of({text_scale = 1}).scroll_bars, Scroll_Bars.Auto)
+
+	anim_tick(tr, 60_000)
+	sc := sbars_build(&ui, 20, 800, .Auto)
+	_, v := sbars_thumb(tr, sc, 1)
+	testing.expect(t, !v, "at rest, nothing asked: no bars")
+
+	tree_desktop_a11y(tr, p)
+	frame(tr, {420, 300})
+	anim_tick(tr, 61_000)
+	frame(tr, {420, 300})
+	va, v2 := sbars_thumb(tr, sc, 1)
+	_, h2 := sbars_thumb(tr, sc, 0)
+	testing.expect(t, v2 && h2, "the desktop asked: both bars drawn on a scroll that asked for nothing")
+	testing.expectf(t, math.abs(va - sbars_idle(tr)) < 0.01, "at the dimmed amount (%.3f; want %.3f)", va, sbars_idle(tr))
+
+	tree_desktop_a11y(tr, a11y_prefs_of({text_scale = 1}))
+	frame(tr, {420, 300})
+	anim_tick(tr, 62_000)
+	frame(tr, {420, 300})
+	_, v = sbars_thumb(tr, sc, 1)
+	testing.expect(t, !v, "turned off again: gone at rest")
+}
+
 }

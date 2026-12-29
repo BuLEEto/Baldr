@@ -215,11 +215,14 @@ wnd_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM, lp
 
 	// -------------------------------------------------------------- theme
 	case win.WM_SETTINGCHANGE:
+		// Any of them may be one the theme reads (reduced motion, the caret,
+		// text size, the scroll bars), and they name themselves differently
+		// or not at all; the pump folds a burst into one Ev_Theme.
+		w.theme_pending = true
 		if lparam != 0 {
 			name, _ := win.wstring_to_utf8(win.wstring(rawptr(uintptr(lparam))), -1, context.temp_allocator)
 			if name == "ImmersiveColorSet" {
 				w.dark = !apps_use_light_theme()
-				w.theme_pending = true
 				for other in w.surfaces {
 					if other != nil { apply_dark_title_bar(other) }
 				}

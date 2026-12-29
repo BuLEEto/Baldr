@@ -474,6 +474,11 @@ system_theme :: proc(b: ^platform.Backend) -> platform.Ev_Theme {
 		`Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`, "EnableTransparency"); ok {
 		t.reduce_transparency = tr == 0
 	}
+	// Settings > Accessibility > Visual effects > Always show scrollbars,
+	// which is on at 0. Absent is the default: hidden while not scrolling.
+	if ds, ok := reg_dword(win.HKEY_CURRENT_USER, `Control Panel\Accessibility`, "DynamicScrollbars"); ok {
+		t.scroll_bars_always = ds == 0
+	}
 	t.font_family = ui_font_family(data(b))
 	// No monospace font: Windows has no system-wide setting for one, so
 	// `mono_family` stays "" and the toolkit keeps its embedded face.

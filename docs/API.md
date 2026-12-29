@@ -1356,10 +1356,11 @@ A11y_Prefs :: struct {
 	steady_caret:           bool, // the text caret is shown without blinking
 	caret_blink_ms:         f32,  // the caret's half-period: shown this long, hidden this long (0: the default)
 	caret_blink_timeout_ms: f32,  // how long it blinks after the last key, click or move, then stays shown (0: the default)
+	scroll_bars:            Scroll_Bars, // .Always: every scroll's bars stay in view while there is more to scroll to
 }
 ```
 
-A11y_Prefs are the desktop's accessibility preferences, which every theme follows whoever built it. The caret's blink is one: zero values are the toolkit's defaults (CARET_BLINK_MS, CARET_BLINK_TIMEOUT_MS), and reduced motion keeps the caret still as `steady_caret` does.
+A11y_Prefs are the desktop's accessibility preferences, which every theme follows whoever built it. The caret's blink is one: zero values are the toolkit's defaults (CARET_BLINK_MS, CARET_BLINK_TIMEOUT_MS), and reduced motion keeps the caret still as `steady_caret` does. `scroll_bars` is the desktop's "always show scroll bars": `.Always` makes every scroll keep its bars in view, as `scroll(…, bars = .Always)` does for one.
 
 ### `TEXT_SCALE_MIN`
 
@@ -1407,7 +1408,7 @@ follow_system_theme puts the tree back on the desktop's theme after `set_theme` 
 set_a11y_prefs :: proc(t: ^Tree, p: A11y_Prefs)
 ```
 
-set_a11y_prefs swaps the accessibility preferences this tree runs with — text size, reduce motion, reduce transparency, the caret's blink — for a desktop that owns them and would rather say than be asked. They are folded into the theme the same way the desktop's are, they reach a size the app set itself as well as the theme's roles, and once set the desktop's preferences leave this tree alone (as a theme the app sets does). `App.a11y` says it for every surface at start-up. Builders resolve sizes when they run, so the view must be re-run afterwards; the run loop does this.
+set_a11y_prefs swaps the accessibility preferences this tree runs with — text size, reduce motion, reduce transparency, the caret's blink, the scroll bars — for a desktop that owns them and would rather say than be asked. They are folded into the theme the same way the desktop's are, they reach a size the app set itself as well as the theme's roles, and once set the desktop's preferences leave this tree alone (as a theme the app sets does). `App.a11y` says it for every surface at start-up. Builders resolve sizes when they run, so the view must be re-run afterwards; the run loop does this.
 
 ### `follow_system_a11y`
 
@@ -11041,7 +11042,7 @@ Scroll_Bars :: enum u8 {
 }
 ```
 
-Scroll_Bars is when a scroll container's bars show. `.Auto` shows them while it moves or the pointer is over it. `.Always` keeps a bar in view, dimmed, along each way with more to scroll to, so a view cut off shows there is more without being touched; a way with nothing more has none.
+Scroll_Bars is when a scroll container's bars show. `.Auto` shows them while it moves or the pointer is over it. `.Always` keeps a bar in view, dimmed, along each way with more to scroll to, so a view cut off shows there is more without being touched; a way with nothing more has none. The desktop's "always show scroll bars" (`A11y_Prefs.scroll_bars`) makes every scroll `.Always`.
 
 ### `SCROLL_END_EPS`
 
@@ -11145,7 +11146,7 @@ scrollbar_geometry returns the overlay scrollbar's track and thumb rects — the
 scrollbar_visible :: proc(t: ^Tree, n: Node) -> f32
 ```
 
-scrollbar_visible is the 0..1 fade amount of the scrollbar for painting: full while scrolling, dragging, or with the pointer in the bar zone; dimmed while the pointer rests anywhere inside the container, or always for `.Always` bars; gone otherwise.
+scrollbar_visible is the 0..1 fade amount of the scrollbar for painting: full while scrolling, dragging, or with the pointer in the bar zone; dimmed while the pointer rests anywhere inside the container, or always for `.Always` bars (the scroll's own, or the desktop's); gone otherwise.
 
 ### `scrollbar_zone`
 
