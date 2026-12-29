@@ -271,8 +271,9 @@ fragment float4 f_main(V_Out in [[stage_in]],
 
     if (kind == 9u) {                           // KIND_GROUP
         // a group drawn into a picture of its own, which blending left
-        // premultiplied, laid on at one opacity
-        float4 s = tex.sample(samp, in.v_uv);
+        // premultiplied, laid on at one opacity, maybe turned or grown;
+        // v_rect is the uv box it may sample, inside its cleared area
+        float4 s = tex.sample(samp, clamp(in.v_uv, in.v_rect.xy, in.v_rect.zw));
         return float4(s.a > 0.0 ? s.rgb / s.a : float3(0.0), s.a * in.v_color.a);
     }
 

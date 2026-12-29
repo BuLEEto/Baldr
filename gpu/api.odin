@@ -234,9 +234,12 @@ Clip_Pop  :: struct {}
 // Group_Begin starts a group: what is drawn until its Group_End goes into a
 // picture of its own, cleared, and that picture is laid on at `opacity` at
 // the end, so what lies over something else in it never shows it through.
-// `rect` bounds what the group draws; it also clips it. Groups nest
-// MAX_GROUPS deep; one deeper is drawn straight through, unfaded.
-Group_Begin :: struct { rect: [4]f32, opacity: f32 }
+// `rect` bounds what the group draws; it also clips it. The picture is laid
+// on turned by `turn` (radians, clockwise on screen) and grown by `grow`
+// (0: as it is) about `about`, sampled smoothly; what it covers then goes
+// past `rect`. Groups nest MAX_GROUPS deep; one deeper is drawn straight
+// through, unfaded and upright.
+Group_Begin :: struct { rect: [4]f32, opacity: f32, turn: f32, grow: [2]f32, about: [2]f32 }
 Group_End   :: struct {}
 
 // MAX_GROUPS is how deep groups nest: a picture each, the target's size.

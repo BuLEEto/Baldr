@@ -25,6 +25,18 @@ Style :: struct {
 	// window's size while it is between shown and gone, and four nest at
 	// most; one deeper fades piece by piece.
 	fade_as_one: bool,
+	// Turned and grown: the node and everything in it drawn as one picture,
+	// as `fade_as_one` draws it, and laid on turned by `turn` (radians,
+	// clockwise on screen) and grown by `grow` (how many times as wide and as
+	// high; 0: as it is) about `about`, the point that stays put, from its
+	// middle as a fraction of its size (zero: its middle; {-0.5, -0.5}: its
+	// top-left corner). Paint only: layout, the pointer and what a reader is
+	// told keep it where it stands, so it may change every frame as cheaply
+	// as `opacity`. A whole turn is none; a picture grown is soft until it is
+	// back at 1.
+	turn:     f32,
+	grow:     [2]f32,
+	about:    [2]f32,
 	shadow:   Shadow_Style,
 	material: Material, // frosted glass; zero = none
 	glow:     Glow,     // a halo behind this node's own text or icon, whatever is behind it (icon_view's `label_over`); zero = none
@@ -171,7 +183,7 @@ Draw_Clip_Push :: struct { rect: Rect }
 Draw_Clip_Pop  :: struct {}
 Draw_Glow_Push :: struct { glow: Glow } // the text and icons that follow, until the matching pop, get this glow behind them (zero: none); text on Clear glass
 Draw_Glow_Pop  :: struct {}
-Draw_Group_Push :: struct { rect: Rect, opacity: f32 } // what follows, until the matching pop, is drawn as one picture and laid on at `opacity`: a node with `fade_as_one`; `rect` is all it draws
+Draw_Group_Push :: struct { rect: Rect, opacity: f32, turn: f32, grow: [2]f32, about: [2]f32 } // what follows, until the matching pop, is drawn as one picture and laid on at `opacity`: a node with `fade_as_one`, or one turned or grown (`turn`, `grow` with 0 as 1, about the point `about`); `rect` is all it draws, where it is drawn
 Draw_Group_Pop  :: struct {}
 Draw_Layer     :: struct { node: Node, opacity: f32, shift: [2]f32, at_rest: bool } // nested layer in z-order; draw_list inlines it at the opacity, and moved by the shift, of what it sits in (its own Fade_Scale is read at flatten time, see layer_grow); `at_rest`: a copy drawn elsewhere, without the glide or slide the layer is part-way through
 
@@ -367,6 +379,12 @@ emit_node :: proc(t: ^Tree, n: Node, l: ^Layer, is_layer_root: bool, clip: Rect,
 		d.flags -= {.Dirty_Paint, .Blink_Only}
 		return
 	}
+	// Turned or grown, what it and all it hold damage and bound is where they
+	// draw into its picture, so the group turns those as it closes.
+	turned := style_turned(d.style)
+	turn_from, layer_was, self_dirty := len(t.damage), l.bounds, .Dirty_Paint in d.flags && .Blink_Only not_in d.flags
+	outer: []Rect
+	if turned do outer = slice_clone_rects(t.group_bounds[:])
 	blink_only := false // only its caret's blink changed: the damage waits for its paint to say where the caret is
 	if .Dirty_Paint in d.flags {
 		blink_only = .Blink_Only in d.flags
@@ -383,10 +401,12 @@ emit_node :: proc(t: ^Tree, n: Node, l: ^Layer, is_layer_root: bool, clip: Rect,
 			if sl, has := &t.layers[t.drag_source]; has && l == sl do drag_ghost_damage(t)
 		}
 	}
-	paint_left_behind(t, n, rect_clip(bounds, clip), clip)
+	if !turned {
+		paint_left_behind(t, n, rect_clip(bounds, clip), clip)
+		l.bounds = rect_union(l.bounds, rect_clip(bounds, clip))
+		group_grow(t, rect_clip(bounds, clip))
+	}
 	t.stats.paint_nodes += 1
-	l.bounds = rect_union(l.bounds, rect_clip(bounds, clip))
-	group_grow(t, rect_clip(bounds, clip))
 	// Everything below draws at `abs` moved by the slide and with alpha × op.
 	saved_abs := d.abs
 	d.abs.x += sh.x
@@ -396,11 +416,16 @@ emit_node :: proc(t: ^Tree, n: Node, l: ^Layer, is_layer_root: bool, clip: Rect,
 	// whole on at its fade and the fade of what it sits in, once. Its rect is
 	// all its subtree draws, known once that has painted.
 	group_at := -1
-	if whole := opacity * own; d.style.fade_as_one && whole < 0.998 && op > 0.002 {
+	if whole := opacity * own; (turned || d.style.fade_as_one && whole < 0.998) && op > 0.002 {
 		op /= whole // whole ≥ op > 0: what is left is a drag's own dimming
 		backing_op = op
 		group_at = len(l.cmds)
-		append(&l.cmds, Draw_Group_Push{opacity = whole})
+		gp := Draw_Group_Push{opacity = whole}
+		if turned {
+			gp.turn, gp.grow = style_turn(d.style), style_grow(d.style)
+			gp.about = {d.abs.x + d.abs.w * (0.5 + d.style.about.x), d.abs.y + d.abs.h * (0.5 + d.style.about.y)}
+		}
+		append(&l.cmds, gp)
 		append(&t.group_bounds, rect_clip(bounds, clip))
 	}
 	t.paint_opacity = op
@@ -549,9 +574,90 @@ emit_node :: proc(t: ^Tree, n: Node, l: ^Layer, is_layer_root: bool, clip: Rect,
 	if glow_pushed do append(&l.cmds, Draw_Glow_Pop{})
 	if group_at >= 0 {
 		r := pop(&t.group_bounds)
-		if gp, ok := &l.cmds[group_at].(Draw_Group_Push); ok do gp.rect = {r.x - 1, r.y - 1, r.w + 2, r.h + 2} // the edges' antialiasing
+		if gp, ok := &l.cmds[group_at].(Draw_Group_Push); ok {
+			gp.rect = {r.x - 1, r.y - 1, r.w + 2, r.h + 2} // the edges' antialiasing
+			if turned do group_turned_close(t, n, l, gp^, clip, turn_from, layer_was, outer, self_dirty)
+		}
 		append(&l.cmds, Draw_Group_Pop{})
 	}
+}
+
+// group_turned_close puts what a turned or grown group and all it holds
+// damaged and bounded where it lands on screen: the damage taken since
+// `from`, the layer's bounds and the open groups' (as `layer_was` and `outer`
+// had them before it), and the node's own drawn area, the old one left behind.
+@(private)
+group_turned_close :: proc(t: ^Tree, n: Node, l: ^Layer, g: Draw_Group_Push, clip: Rect, from: int, layer_was: Rect, outer: []Rect, self_dirty: bool) {
+	lands := rect_clip(group_lands(g, g.rect), clip)
+	for &r in t.damage[from:] do r = rect_clip(group_lands(g, r), clip)
+	copy(t.group_bounds[:], outer)
+	group_grow(t, lands)
+	l.bounds = rect_union(layer_was, lands)
+	if self_dirty do damage_add(t, lands)
+	paint_left_behind(t, n, lands, clip)
+}
+
+// group_lands is the rect around where `r`, drawn into a turned or grown
+// group's picture, lands on screen, a pixel wider each way for the sampled
+// edge and the device pixels the picture is rounded out to.
+@(private)
+group_lands :: proc "contextless" (g: Draw_Group_Push, r: Rect) -> Rect {
+	if r.w <= 0 || r.h <= 0 do return {}
+	lo := [2]f32{max(f32), max(f32)}
+	hi := -lo
+	for p in ([4][2]f32{{r.x, r.y}, {r.x + r.w, r.y}, {r.x, r.y + r.h}, {r.x + r.w, r.y + r.h}}) {
+		q := group_point(g, p)
+		lo = {min(lo.x, q.x), min(lo.y, q.y)}
+		hi = {max(hi.x, q.x), max(hi.y, q.y)}
+	}
+	return {lo.x - 1, lo.y - 1, hi.x - lo.x + 2, hi.y - lo.y + 2}
+}
+
+// group_point is where a point drawn into a group's picture lands: grown,
+// then turned, about the group's point (gpu's group_place, in logical px).
+@(private)
+group_point :: proc "contextless" (g: Draw_Group_Push, p: [2]f32) -> [2]f32 {
+	grow := [2]f32{g.grow.x if g.grow.x != 0 else 1, g.grow.y if g.grow.y != 0 else 1}
+	q := g.about + (p - g.about) * grow
+	if g.turn == 0 do return q
+	cs, sn := math.cos(g.turn), math.sin(g.turn)
+	v := q - g.about
+	return g.about + {v.x * cs - v.y * sn, v.x * sn + v.y * cs}
+}
+
+// group_turned says whether a group is laid on turned or grown.
+@(private)
+group_turned :: proc "contextless" (g: Draw_Group_Push) -> bool {
+	return g.turn != 0 || (g.grow.x != 0 && g.grow.x != 1) || (g.grow.y != 0 && g.grow.y != 1)
+}
+
+// style_turn is a node's turn, none for whole turns: those land where it
+// stands, to the pixel.
+@(private)
+style_turn :: proc "contextless" (s: Style) -> f32 {
+	a := math.mod(s.turn, math.TAU)
+	if abs(a) < 1e-5 || abs(abs(a) - math.TAU) < 1e-5 do return 0
+	return a
+}
+
+// style_grow is a node's grow, 0 taken as 1.
+@(private)
+style_grow :: proc "contextless" (s: Style) -> [2]f32 {
+	return {s.grow.x if s.grow.x != 0 else 1, s.grow.y if s.grow.y != 0 else 1}
+}
+
+// style_turned says whether a node draws turned or grown.
+@(private)
+style_turned :: proc "contextless" (s: Style) -> bool {
+	return style_turn(s) != 0 || style_grow(s) != {1, 1}
+}
+
+// slice_clone_rects copies rects into the frame's temp memory.
+@(private)
+slice_clone_rects :: proc(rs: []Rect) -> []Rect {
+	out := make([]Rect, len(rs), context.temp_allocator)
+	copy(out, rs)
+	return out
 }
 
 // group_grow takes what a node painted into every group open around it.
@@ -807,8 +913,8 @@ flatten_layer :: proc(t: ^Tree, n: Node, out: ^[dynamic]Draw_Cmd, k: f32 = 1, sk
 	if !ok do return
 	// A group's contents draw as at rest and the group is laid on at the fade
 	// around it, so inside one the fade is 1 again. One that would make no
-	// difference, or nest past gpu.MAX_GROUPS, is not drawn as a group: its
-	// contents take its fade piece by piece.
+	// difference (neither faded nor turned), or nest past gpu.MAX_GROUPS, is
+	// not drawn as a group: its contents take its fade piece by piece, upright.
 	Group_Open :: struct { fade: f32, drawn: bool }
 	open := make([dynamic]Group_Open, 0, 4, context.temp_allocator)
 	nest := groups
@@ -816,10 +922,12 @@ flatten_layer :: proc(t: ^Tree, n: Node, out: ^[dynamic]Draw_Cmd, k: f32 = 1, sk
 	for c in l.cmds {
 		if gp, is_group := c.(Draw_Group_Push); is_group {
 			fade := k * gp.opacity
-			drawn := nest < gpu.MAX_GROUPS && fade < 0.998 && fade > 0.002
+			drawn := nest < gpu.MAX_GROUPS && fade > 0.002 && (fade < 0.998 || group_turned(gp))
 			append(&open, Group_Open{fade = k, drawn = drawn})
 			if drawn {
-				g := Draw_Cmd(Draw_Group_Push{rect = gp.rect, opacity = fade})
+				laid := gp
+				laid.opacity = fade
+				g := Draw_Cmd(laid)
 				if shift != {} do g = shifted(g, shift)
 				if scale != 1 do g = scaled(g, scale, off)
 				append(out, g)
@@ -899,7 +1007,7 @@ scaled :: proc(c: Draw_Cmd, k: f32, off: [2]f32) -> Draw_Cmd {
 	case Draw_Wave:       s := v; s.pos = pt(s.pos, k, off); s.width *= k; return s
 	case Draw_Line:       s := v; s.a = pt(s.a, k, off); s.b = pt(s.b, k, off); s.width *= k; return s
 	case Draw_Cells:      s := v; s.pos = pt(s.pos, k, off); return s
-	case Draw_Group_Push: s := v; s.rect = bx(s.rect, k, off); return s
+	case Draw_Group_Push: s := v; s.rect = bx(s.rect, k, off); s.about = pt(s.about, k, off); return s
 	case Draw_Clip_Pop, Draw_Glow_Push, Draw_Glow_Pop, Draw_Layer, Draw_Group_Pop:
 	}
 	return c
@@ -983,7 +1091,7 @@ shifted :: proc(c: Draw_Cmd, d: [2]f32) -> Draw_Cmd {
 	case Draw_Wave:       s := v; s.pos += d; return s
 	case Draw_Line:       s := v; s.a += d; s.b += d; return s
 	case Draw_Cells:      s := v; s.pos += d; return s
-	case Draw_Group_Push: s := v; s.rect = move(s.rect, d); return s
+	case Draw_Group_Push: s := v; s.rect = move(s.rect, d); s.about += d; return s
 	case Draw_Clip_Pop, Draw_Glow_Push, Draw_Glow_Pop, Draw_Layer, Draw_Group_Pop:
 	}
 	return c

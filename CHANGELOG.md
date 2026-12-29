@@ -81,6 +81,10 @@ version may break the API; every break is listed here.
   never shows the photograph through itself half way through a fade. It takes
   the node's opacity, its enter and exit fades and the fades around it, on
   Vulkan and Metal.
+- `turn`, `grow` and `about` on `Style`: a node and everything in it drawn
+  turned and grown as one picture, about a point that stays put, for a slide's
+  spin or grow. Paint only, so set every frame it moves without a layout; the
+  pointer and a screen reader keep it where it stands.
 
 ### Changed
 

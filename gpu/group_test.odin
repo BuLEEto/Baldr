@@ -3,6 +3,7 @@ package gpu
 // A group faded as one picture, as the batcher turns it into breaks in the
 // drawing that both backends follow.
 
+@(require) import "core:math"
 @(require) import "core:testing"
 
 when ODIN_TEST || #config(BALDR_TESTS, false) {
@@ -58,6 +59,39 @@ a_group_is_drawn_apart_and_laid_on_once :: proc(t: ^testing.T) {
 		testing.expectf(t, abs(w.uv.x - w.pos.x / 400) < 1e-6 && abs(w.uv.y - w.pos.y / 300) < 1e-6, "sampled where it lands: %v at %v", w.uv, w.pos)
 		testing.expect(t, w.pos.x >= 50 && w.pos.x <= 151 && w.pos.y >= 40 && w.pos.y <= 100, "over the group's pixels alone")
 	}
+}
+
+// A turned or grown group's picture is laid on with its corners turned and
+// grown about its point, each sampling where it was drawn, and every sample
+// kept half a pixel inside the area that was cleared.
+@(test)
+a_turned_group_turns_its_corners_and_samples_where_it_was_drawn :: proc(t: ^testing.T) {
+	near :: proc(a, b: [2]f32) -> bool { return abs(a.x - b.x) < 1e-3 && abs(a.y - b.y) < 1e-3 }
+	laid :: proc(r: ^Renderer, g: Group_Begin) -> []Vertex {
+		clear(&r.verts)
+		cmds := []Cmd{g, Quad{rect = {110, 105, 10, 10}, color = {1, 0, 0, 1}}, Group_End{}}
+		group_batches(r, cmds)
+		for b in r.batches do if b.page == GROUP_PAGE do return r.verts[b.first:][:b.count]
+		return nil
+	}
+	r: Renderer
+	defer group_free(&r)
+	vs := laid(&r, Group_Begin{rect = {100, 100, 40, 20}, opacity = 1, turn = math.PI / 2, about = {120, 110}})
+	testing.expect_value(t, len(vs), 6)
+	if len(vs) != 6 do return
+	testing.expect(t, near(vs[0].pos, {130, 90}), "the top-left corner, a quarter turn clockwise, is the top-right")
+	testing.expect(t, near(vs[1].pos, {130, 130}), "the top-right is the bottom-right")
+	testing.expect(t, near(vs[2].pos, {110, 130}), "the bottom-right is the bottom-left")
+	testing.expect(t, near(vs[5].pos, {110, 90}), "the bottom-left is the top-left")
+	testing.expect(t, near(vs[0].uv, {100.0 / 400, 100.0 / 300}) && near(vs[2].uv, {140.0 / 400, 120.0 / 300}), "sampled where it was drawn")
+	inside := vs[0].rect
+	testing.expectf(t, abs(inside[0] - 100.5 / 400) < 1e-6 && abs(inside[1] - 100.5 / 300) < 1e-6 && abs(inside[2] - 139.5 / 400) < 1e-6 && abs(inside[3] - 119.5 / 300) < 1e-6, "samples inside the cleared area: %v", inside)
+
+	vs = laid(&r, Group_Begin{rect = {100, 100, 40, 20}, opacity = 1, grow = {1.5, 1.5}, about = {120, 110}})
+	if len(vs) == 6 do testing.expect(t, near(vs[0].pos, {90, 95}) && near(vs[2].pos, {150, 125}), "grown half again about its middle")
+
+	vs = laid(&r, Group_Begin{rect = {100, 100, 40, 20}, opacity = 0.5})
+	if len(vs) == 6 do testing.expect(t, near(vs[0].pos, {100, 100}) && near(vs[2].pos, {140, 120}), "upright and as it is: where it was drawn")
 }
 
 // Four groups nest, each with a picture of its own; a fifth is drawn

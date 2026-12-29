@@ -23,7 +23,7 @@ KIND_BACKDROP    :: u32(4)
 KIND_GLOW        :: u32(6) // a glyph's coverage, blurred
 KIND_HIGHLIGHT   :: u32(7) // a line along a rounded rect's top edge
 KIND_LINE        :: u32(8) // a capsule between two points: the only primitive that is not axis-aligned
-KIND_GROUP       :: u32(9) // a group's picture (premultiplied, uv = screen position) laid on at color.a
+KIND_GROUP       :: u32(9) // a group's picture (premultiplied, uv = where it was drawn, rect = the uv it may sample) laid on at color.a
 
 // Vertex is the one vertex format. 6 per Cmd (two triangles), 80 bytes.
 // `kind` selects the fragment path: 0 = SDF quad, 1 = alpha glyph tinted by
@@ -64,6 +64,9 @@ Batch_Kind :: enum u8 { Draw, Blur, Group_Begin, Group_End }
 Group_Open :: struct {
 	area:    [4]f32, // the whole pixels it covers, clipped
 	opacity: f32,
+	turn:    f32,
+	grow:    [2]f32,
+	about:   [2]f32,
 	level:   u8,
 	drawn:   bool, // it has a picture of its own; else drawn straight through
 }
@@ -92,7 +95,7 @@ build_batches :: proc(r: ^Renderer, cmds: []Cmd, extent: [2]u32) {
 			if !(v.opacity > 0) { // nothing of it shows: what is in it is not drawn either
 				area, vis = {}, false
 			}
-			g := Group_Open{opacity = min(v.opacity, 1), level = u8(depth), drawn = vis && depth < MAX_GROUPS}
+			g := Group_Open{opacity = min(v.opacity, 1), turn = v.turn, grow = v.grow, about = v.about, level = u8(depth), drawn = vis && depth < MAX_GROUPS}
 			if vis do g.area = {f32(sc.x), f32(sc.y), f32(sc.w), f32(sc.h)}
 			append(&open, g)
 			append(&r.clips, area)
@@ -349,21 +352,44 @@ end_group :: proc(r: ^Renderer, groups: ^[dynamic]Group_Open, drawn: ^int, size:
 	append(&r.batches, Batch{kind = .Group_End, level = g.level})
 	if vis {
 		b := batch_for(r, GROUP_PAGE + Page(g.level), sc)
-		emit_group(&r.verts, g.area, g.opacity, size)
+		emit_group(&r.verts, g, size)
 		b.count += 6
 	}
 	return
 }
 
-// emit_group appends the quad laying a group's picture on over `area` (whole
-// device pixels), sampled where each pixel is, at `opacity`.
+// emit_group appends the quad laying a group's picture on: over its area
+// (whole device pixels), turned and grown about its point, sampling each
+// corner where it was drawn, at its opacity. Samples stay half a pixel inside
+// the area, as only that was cleared; its edge is clear, so a turned or grown
+// picture's edges blend out as they are sampled.
 @(private)
-emit_group :: proc(verts: ^[dynamic]Vertex, area: [4]f32, opacity: f32, extent: [2]u32) {
+emit_group :: proc(verts: ^[dynamic]Vertex, g: Group_Open, extent: [2]u32) {
 	ex := [2]f32{f32(extent.x), f32(extent.y)}
+	area := g.area
 	p0 := [2]f32{area.x, area.y}
 	p1 := p0 + [2]f32{area.z, area.w}
-	v := Vertex{color = {1, 1, 1, opacity}, rect = area, kind = KIND_GROUP}
-	emit_rect(verts, v, p0, p1, p0 / ex, p1 / ex)
+	inside := [4]f32{(p0.x + 0.5) / ex.x, (p0.y + 0.5) / ex.y, (p1.x - 0.5) / ex.x, (p1.y - 0.5) / ex.y}
+	v := Vertex{color = {1, 1, 1, g.opacity}, rect = inside, kind = KIND_GROUP}
+	a, b, c, d := v, v, v, v
+	a.uv = p0 / ex
+	b.uv = {p1.x, p0.y} / ex
+	c.uv = p1 / ex
+	d.uv = {p0.x, p1.y} / ex
+	a.pos = group_place(g, p0)
+	b.pos = group_place(g, {p1.x, p0.y})
+	c.pos = group_place(g, p1)
+	d.pos = group_place(g, {p0.x, p1.y})
+	append(verts, a, b, c, a, c, d)
+}
+
+// group_place is where a point of a group's picture lands: grown, then
+// turned, about the group's point.
+@(private)
+group_place :: proc "contextless" (g: Group_Open, p: [2]f32) -> [2]f32 {
+	grow := [2]f32{g.grow.x if g.grow.x != 0 else 1, g.grow.y if g.grow.y != 0 else 1}
+	q := g.about + (p - g.about) * grow
+	return turn_point(q, g.about, g.turn) if g.turn != 0 else q
 }
 
 // emit_glow appends a KIND_GLOW quad: the glyph's box grown by 1.5 × the

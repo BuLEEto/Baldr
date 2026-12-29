@@ -9989,6 +9989,18 @@ Style :: struct {
 	// window's size while it is between shown and gone, and four nest at
 	// most; one deeper fades piece by piece.
 	fade_as_one: bool,
+	// Turned and grown: the node and everything in it drawn as one picture,
+	// as `fade_as_one` draws it, and laid on turned by `turn` (radians,
+	// clockwise on screen) and grown by `grow` (how many times as wide and as
+	// high; 0: as it is) about `about`, the point that stays put, from its
+	// middle as a fraction of its size (zero: its middle; {-0.5, -0.5}: its
+	// top-left corner). Paint only: layout, the pointer and what a reader is
+	// told keep it where it stands, so it may change every frame as cheaply
+	// as `opacity`. A whole turn is none; a picture grown is soft until it is
+	// back at 1.
+	turn:     f32,
+	grow:     [2]f32,
+	about:    [2]f32,
 	shadow:   Shadow_Style,
 	material: Material, // frosted glass; zero = none
 	glow:     Glow,     // a halo behind this node's own text or icon, whatever is behind it (icon_view's `label_over`); zero = none
@@ -10144,7 +10156,7 @@ Draw_Glow_Push :: struct { glow: Glow } // the text and icons that follow, until
 ### `Draw_Group_Push`
 
 ```odin
-Draw_Group_Push :: struct { rect: Rect, opacity: f32 } // what follows, until the matching pop, is drawn as one picture and laid on at `opacity`: a node with `fade_as_one`; `rect` is all it draws
+Draw_Group_Push :: struct { rect: Rect, opacity: f32, turn: f32, grow: [2]f32, about: [2]f32 } // what follows, until the matching pop, is drawn as one picture and laid on at `opacity`: a node with `fade_as_one`, or one turned or grown (`turn`, `grow` with 0 as 1, about the point `about`); `rect` is all it draws, where it is drawn
 ```
 
 ### `Layer`
