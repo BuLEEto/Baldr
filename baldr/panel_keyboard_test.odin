@@ -113,6 +113,7 @@ a_click_on_a_bar_lands_on_nothing_as_a_click_should :: proc(t: ^testing.T) {
 
 	// the keyboard arriving on its own after that still lands
 	keyboard_focus(c, c.surf, false)
+	ui_after_events(&c.ui, 0) // it went elsewhere: the events of that wake-up ended with it gone
 	keyboard_focus(c, c.surf, true)
 	testing.expect(t, c.ui.entered_keyboard, "no pointer this time: land on the first control")
 	pk_view(&c.ui)
@@ -374,6 +375,82 @@ a_released_keyboard_is_asked_for_again_a_frame_later :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(seen.modes), 2)
 	testing.expect_value(t, seen.modes[0], platform.Keyboard_Interactivity.None)
 	testing.expect_value(t, seen.modes[1], platform.Keyboard_Interactivity.On_Demand)
+}
+
+// A bar's menu, a choice in it that asks a question, and nothing focused in
+// the bar before: the menu closing leaves focus with nobody, and the
+// compositor hands the keyboard from the menu's popup to the question's in
+// one wake-up's events. That is a hand-off, not an arrival, so the bar's
+// first button behind the question gets no ring: only the pointer was used.
+@(test)
+a_keyboard_handed_between_a_panels_popups_lands_nowhere :: proc(t: ^testing.T) {
+	c := pk_ctx(.Layer, .On_Demand)
+	defer pk_free(c)
+	ui := &c.ui
+	build :: proc(ui: ^Ui(Pk_Msg), menu, ask: bool) -> (first: Node) {
+		for _ in 0 ..< 2 { // twice: an overlay's own scope opens on the second
+			begin_view(ui)
+			row(ui, padding = .xs)
+			first = button(ui, "Apps", Pk_Msg(1), key = 1)
+			files := button(ui, "Files", Pk_Msg(2), key = 2)
+			if context_menu(ui, menu, Pk_Msg(8), key = 3) {
+				menu_item(ui, "Remove…", Pk_Msg(4), key = 4)
+				end(ui)
+			}
+			if popover(ui, files, ask, Pk_Msg(9), key = 5) {
+				button(ui, "Remove", Pk_Msg(5), key = 6)
+				end(ui)
+			}
+			end(ui)
+			end_view(ui)
+			frame(&ui.tree, {800, 36})
+		}
+		return
+	}
+	MENU :: platform.Surface(9)
+	ASK :: platform.Surface(10)
+	first := build(ui, false, false)
+
+	// a right press on the bar's empty end gives it the keyboard, and the menu opens
+	pointer_button(ui, .Right, true, {700, 18})
+	keyboard_focus(c, c.surf, true)
+	build(ui, true, false)
+	ui_after_events(ui, 0)
+	keyboard_focus(c, c.surf, false) // …and its popup takes the keyboard
+	keyboard_focus(c, MENU, true)
+	build(ui, true, false)
+	ui_after_events(ui, 0)
+
+	// the item is chosen: the menu goes and the question comes
+	build(ui, false, true)
+	testing.expect_value(t, ui.tree.focus, NODE_NONE) // nothing had focus before the menu: nothing has it now
+	ui_after_events(ui, 0)
+	keyboard_focus(c, MENU, false) // the question's popup takes the keyboard from the menu's
+	keyboard_focus(c, ASK, true)
+	testing.expect(t, !ui.entered_keyboard, "the keyboard went from one of the bar's popups to another: nobody arrived")
+	build(ui, false, true)
+	testing.expect(t, ui.tree.focus != first, "the bar's first button behind the question is not focused")
+	testing.expect(t, !ring_shown(&ui.tree), "and no ring is drawn")
+	ui_after_events(ui, 0)
+
+	// answered with the pointer: the keyboard goes back to the bar, still no landing
+	build(ui, false, false)
+	ui_after_events(ui, 0)
+	keyboard_focus(c, ASK, false)
+	keyboard_focus(c, c.surf, true)
+	testing.expect(t, !ui.entered_keyboard, "back from its own popup is no arrival either")
+	build(ui, false, false)
+	testing.expect(t, !ring_shown(&ui.tree), "no ring on the bar")
+	ui_after_events(ui, 0)
+
+	// the keyboard really leaving, and coming back later by itself, still lands
+	keyboard_focus(c, c.surf, false)
+	ui_after_events(ui, 0)
+	keyboard_focus(c, c.surf, true)
+	testing.expect(t, ui.entered_keyboard, "a leave with no enter among the same events was the keyboard going elsewhere")
+	build(ui, false, false)
+	testing.expect_value(t, ui.tree.focus, first)
+	testing.expect(t, ring_shown(&ui.tree), "with the ring")
 }
 
 }

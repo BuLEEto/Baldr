@@ -67,6 +67,10 @@ keyboard_event :: proc(rt: ^Runtime($State, $Msg), e: platform.Ev_Keyboard) {
 // it is the only sign that it worked. A window is left alone: its keyboard
 // follows the desktop's window focus, and moving the ring on every alt-tab
 // would lose the place.
+//
+// Nor is the keyboard going from one of the surface's own to another an
+// arrival: a popup opening or closing over the panel has the compositor send
+// a leave and an enter together, in one wake-up's events (`keyboard_went`).
 @(private)
 keyboard_focus :: proc(c: ^Surface_Ctx($Msg), surface: platform.Surface, focused: bool) {
 	if focused {
@@ -80,9 +84,10 @@ keyboard_focus :: proc(c: ^Surface_Ctx($Msg), surface: platform.Surface, focused
 		// Unless the panel says not to: a full-screen overlay's keys are its
 		// own while nothing is focused, and a ring would say "this is chosen".
 		lands := c.kind == .Applet || c.desc.layer.keyboard_landing == .First_Control
-		if has && (c.kind == .Layer || c.kind == .Applet) && lands && c.ui.tree.focus == NODE_NONE && !c.ui.pointer_took_focus {
+		if has && (c.kind == .Layer || c.kind == .Applet) && lands && c.ui.tree.focus == NODE_NONE && !c.ui.pointer_took_focus && !c.ui.keyboard_went {
 			c.ui.entered_keyboard = true
 		}
+		if !has do c.ui.keyboard_went = true
 		ask_view(c)
 	}
 }

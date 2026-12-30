@@ -123,6 +123,11 @@ version may break the API; every break is listed here.
 
 ### Fixed
 
+- A panel's menu item that opened a popover put a focus ring on the panel's
+  first button behind it, when nothing in the panel had focus and only the
+  pointer was used. The keyboard moving from one of a panel's popups to
+  another, or back to the panel, is no longer taken for the keyboard
+  arriving.
 - On Windows a change in Settings to reduced motion or the caret's blink was
   followed only at the next light or dark switch. Any settings change now
   reads them again.

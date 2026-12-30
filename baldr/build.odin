@@ -101,6 +101,7 @@ Ui :: struct($Msg: typeid) {
 	entered_keyboard: bool,                  // the keyboard just arrived at a panel with nothing focused: land on its first control, ring showing
 	release_keyboard: bool,                  // Escape in a bar or applet: the run loop asks the compositor to take the keyboard back (panel_escape)
 	pointer_took_focus: bool,                // a press decided focus this batch: the keyboard arriving with it must not land on anything
+	keyboard_went:    bool,                  // the keyboard left this surface's own in this wake-up's events: back before they end is a hand-off, not an arrival
 	themes_saved: [dynamic]Theme,            // the themes glass popups' scopes replaced while they build
 	theme_areas_open: int,                   // theme_area scopes open right now, so a popup knows it is inside one
 	theme_outside:    Theme,                 // …and what the window's own theme is, to build that popup with
@@ -618,6 +619,7 @@ ui_after_events :: proc(ui: ^Ui($Msg), at_ms: f64) {
 	breadcrumbs_tick(ui)
 	terminal_tick(ui) // the grid a terminal holds after the latest layout
 	focus_tick(ui) // the nodes that asked to hear the keyboard arrive or leave
+	ui.keyboard_went = false // left with no enter among the same events: it went elsewhere, and its return is an arrival
 	text_target_tick(ui) // …and a composition left behind when it went
 	if !ui.build_pending {
 		ime_sync(ui)     // what the focused field tells an input method, when it changed
